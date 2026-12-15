@@ -42,7 +42,6 @@ def create_portable():
         "data_loader.py",
         "db_manager.py",
         "excel_to_json.py",
-        "aws_config.py",
     ]
     
     for py_file in py_files:
@@ -137,18 +136,10 @@ QUICK START
    OR
    - Open Command Prompt and run: python gui_main_v2_new.py
 
-AWS POLLY CONFIGURATION (Optional)
-==================================
+TEXT-TO-SPEECH (TTS)
+===================
 
-For English/Chinese/Japanese voice (using AWS Polly):
-
-1. Edit .env file in this folder
-2. Add your AWS credentials:
-   AWS_ACCESS_KEY_ID=your_key_here
-   AWS_SECRET_ACCESS_KEY=your_secret_here
-   AWS_REGION=ap-southeast-2
-
-3. Save and restart the app
+The app uses Google Cloud TTS when GOOGLE_TTS_API_KEY is set and falls back to gTTS if the Cloud request fails. Internet access is required.
 
 FOLDER STRUCTURE
 ================
@@ -160,7 +151,7 @@ Language_Quiz_App_Portable/
 ├── run_app.bat (Quick start)
 ├── setup.bat (First time setup)
 ├── requirements.txt (Python packages)
-├── .env.example (AWS config template)
+├── .env.example (Google TTS key / webhook template)
 ├── data/ (Quiz data files)
 └── results/ (Quiz results)
 
@@ -213,11 +204,6 @@ Last updated: 2026-03-14
     print("  1. Copy folder to another machine")
     print("  2. Run: setup.bat (first time only)")
     print("  3. Run: run_app.bat")
-    print()
-    print("If AWS Polly needed:")
-    print("  - Edit: .env file")
-    print("  - Add AWS credentials")
-    print("  - Restart app")
     print()
 
 if __name__ == "__main__":

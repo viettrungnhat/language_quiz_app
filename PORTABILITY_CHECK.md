@@ -19,13 +19,11 @@ Dự án **CÓ THỂ chạy bình thường** trên máy khác (copy hoặc clon
 ✅ gtts>=2.2.4             # Google TTS
 ✅ SpeechRecognition>=3.10.0 # Google STT
 ✅ pygame>=2.1.0           # Audio playback
-✅ boto3                    # AWS Polly (optional)
 ```
 
 ### 3. **Environment Variables**
 - ✅ `.env.example` có sẵn (template)
 - ✅ `.env` được thêm vào `.gitignore` (secure)
-- ✅ AWS credentials không hardcoded
 - ✅ Dùng `load_dotenv()` để load từ `.env`
 
 ### 4. **Data Files**
@@ -47,11 +45,9 @@ Dự án **CÓ THỂ chạy bình thường** trên máy khác (copy hoặc clon
 
 ## ⚠️ Cần Lưu Ý
 
-### 1. **AWS Credentials (Optional)**
-Nếu sử dụng Voice Quiz (AWS Polly):
-- ⚠️ Phải tạo file `.env` từ `.env.example`
-- ⚠️ Phải có AWS credentials (IAM user + access key)
-- ✅ Nếu không có → App vẫn chạy (fallback to gTTS)
+### 1. **Text-to-Speech (TTS)**
+- Voice Quiz uses Google Cloud TTS when `GOOGLE_TTS_API_KEY` is configured, with gTTS fallback.
+- Internet access is required for both TTS providers.
 
 ### 2. **Microphone Support**
 - ⚠️ Máy phải có microphone để dùng Voice Quiz
@@ -60,8 +56,7 @@ Nếu sử dụng Voice Quiz (AWS Polly):
 ### 3. **Internet Connection**
 - ⚠️ Cần internet cho:
   - Google STT (Speech Recognition)
-  - gTTS (Text-to-Speech)
-  - AWS Polly (nếu dùng)
+  - Google Cloud TTS, with gTTS fallback
 
 ---
 
@@ -84,18 +79,7 @@ pip install -r requirements.txt
 # pip install --only-binary :all: pyaudio
 ```
 
-### Bước 3: Tạo .env File (Optional - Chỉ Cho Voice Quiz)
-```bash
-# Copy template
-cp .env.example .env
-
-# Sửa .env thêm AWS credentials (nếu có):
-# AWS_ACCESS_KEY_ID=your_key
-# AWS_SECRET_ACCESS_KEY=your_secret
-# AWS_REGION=ap-southeast-2
-```
-
-### Bước 4: Chạy App
+### Step 3: Run the app
 ```bash
 # Chạy GUI
 python gui_main_v2_new.py
@@ -115,7 +99,6 @@ language_quiz_app/
 ├── study_history.db            # 📄 Tạo tự động - SQLite database
 ├── user_settings.json          # 📄 Tạo tự động - cài đặt người dùng
 ├── __pycache__/                # 📁 Tạo tự động - bytecode cache
-└── .env                        # 📄 Tạo thủ công - AWS credentials
 ```
 
 ---
@@ -126,7 +109,6 @@ Khi push lên GitHub, đảm bảo:
 
 ```
 ✅ .gitignore có chứa:
-   - .env (AWS credentials)
    - __pycache__/
    - *.db (Database)
    - results/ (User results)

@@ -7,7 +7,6 @@ App sử dụng Discord webhook để tự động gửi kết quả quiz và �
 ### ⚠️ QUAN TRỌNG - BẢO MẬT
 
 **KHÔNG BAO GIỜ** commit file `.env` lên GitHub! File này chứa:
-- AWS credentials
 - Discord webhook URL (có thể bị lạm dụng nếu lộ)
 
 ✅ File `.env` đã được thêm vào `.gitignore` để bảo vệ thông tin nhạy cảm.
@@ -35,11 +34,6 @@ App sử dụng Discord webhook để tự động gửi kết quả quiz và �
 
 2. Mở file `.env` và điền thông tin:
    ```env
-   # AWS Polly Configuration
-   AWS_ACCESS_KEY_ID=your_aws_access_key_here
-   AWS_SECRET_ACCESS_KEY=your_aws_secret_key_here
-   AWS_REGION=ap-southeast-2
-
    # Discord Webhook
    DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN
    ```
@@ -109,7 +103,6 @@ Khi hoàn thành quiz, app sẽ tự động gửi lên Discord:
 
 - [ ] Tạo Discord Webhook
 - [ ] Copy file `.env.example` thành `.env`
-- [ ] Điền AWS credentials vào `.env`
 - [ ] Điền Discord Webhook URL vào `.env`
 - [ ] Cài `python-dotenv`, `requests`, `opencv-python`
 - [ ] Test gửi kết quả (làm quiz và kiểm tra Discord channel)

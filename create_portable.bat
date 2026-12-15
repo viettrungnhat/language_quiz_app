@@ -63,12 +63,9 @@ echo Creating README...
     echo 1. Make sure Python 3.8+ is installed on your system
     echo 2. Run: run_app.bat
     echo.
-    echo ## Setup .env file
+    echo ## Text-to-Speech
     echo.
-    echo Copy .env.example to .env and add your AWS credentials:
-    echo - AWS_ACCESS_KEY_ID
-    echo - AWS_SECRET_ACCESS_KEY
-    echo - AWS_REGION
+    echo Speech uses Google Cloud TTS when GOOGLE_TTS_API_KEY is set, with gTTS fallback. Internet is required.
     echo.
     echo ## First Time Setup
     echo.
@@ -94,7 +91,6 @@ echo Next steps:
 echo 1. Copy this folder to another machine
 echo 2. Install Python 3.8+ on target machine
 echo 3. Run: pip install -r requirements.txt
-echo 4. Create .env file with AWS credentials
-echo 5. Run: run_app.bat
+echo 4. Run: run_app.bat
 echo.
 pause

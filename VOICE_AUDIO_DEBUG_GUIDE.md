@@ -1,5 +1,7 @@
 # 🔍 Voice Quiz Audio Debugging - Console Output Added
 
+> Current TTS uses Google Cloud Text-to-Speech when `GOOGLE_TTS_API_KEY` is set in `.env`, and falls back to gTTS if the Cloud request fails. AWS Polly examples below are obsolete.
+
 ## Problem Identified
 
 From the user's report, the Voice Quiz was not playing audio during the test:
@@ -95,7 +97,7 @@ try:
     result = self.voice_manager.voice_manager.speak_with_polly(foreign_part, language=tts_lang, voice=voice_choice)
     print(f"🔊 DEBUG: speak_with_polly returned {result}")
     if not result:
-        print(f"⚠️ WARNING: Polly phát âm thất bại, thử gTTS...")
+        print(f"⚠️ WARNING: Polly phát âm thất bại, thử TTS...")
 except Exception as e:
     print(f"⚠️ ERROR: Polly lỗi: {e}")
 ```
@@ -107,9 +109,9 @@ try:
     result = self.voice_manager.voice_manager.speak_google_tts(foreign_part, language=tts_lang)
     print(f"🔊 DEBUG: speak_google_tts returned {result}")
     if not result:
-        print(f"⚠️ WARNING: gTTS phát âm thất bại!")
+        print(f"⚠️ WARNING: TTS phát âm thất bại!")
 except Exception as e:
-    print(f"⚠️ ERROR: gTTS lỗi: {e}")
+    print(f"⚠️ ERROR: TTS lỗi: {e}")
 ```
 
 ## How to Use This Information

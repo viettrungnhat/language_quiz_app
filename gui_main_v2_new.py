@@ -2,7 +2,7 @@
 f"""
 GUI VERSION 2.2 - Language Quiz with Enhanced Voice (v3)
 Giao diện đồ họa kiểm tra ngôn ngữ với Voice Quiz cải tiến
-- gTTS (Google Text-to-Speech) cho đọc chuẩn
+- Google Cloud TTS with gTTS fallback
 - Google Speech Recognition cho nhận dạng tốt
 - Đọc 2 lần + đếm ngược + tự động lắng nghe
 - Phát feedback bằng giọng nói (Đúng/Sai/Gần đúng)
@@ -28,6 +28,22 @@ from threading import Thread, Lock
 import tkinter.font as tkFont
 import winsound  # Để phát beep sound
 from datetime import datetime  # 🕐 Để lưu timestamp
+import sys
+
+
+# Keep user data beside the executable when frozen.  PyInstaller one-file apps
+# unpack bundled resources into a temporary folder, so using __file__ for
+# settings, databases, imported Excel files, and results would lose changes on
+# the next launch.
+APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+
+# Load local credentials before any speech is requested.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(APP_DIR / ".env", override=True)
+except ImportError:
+    pass
+
 
 
 class LanguageQuizGUI:
@@ -39,7 +55,7 @@ class LanguageQuizGUI:
         
         # 🎨 Set icon cho app
         try:
-            icon_path = Path(__file__).parent / "logo.ico"
+            icon_path = APP_DIR / "logo.ico"
             if icon_path.exists():
                 self.root.iconbitmap(str(icon_path))
                 print(f"Set icon: {icon_path.name}")
@@ -74,11 +90,11 @@ class LanguageQuizGUI:
         self.instruction_shown = False  # Track xem instruction đã được đọc chưa
         
         # Config file
-        self.config_file = Path(__file__).parent / "user_settings.json"
+        self.config_file = APP_DIR / "user_settings.json"
         self.user_settings = self._load_settings()
         
         # 🎨 Lưu path icon để dùng cho popup
-        self.icon_path = Path(__file__).parent / "logo.ico"
+        self.icon_path = APP_DIR / "logo.ico"
         
         # Setup font cho đa ngôn ngữ
         self._setup_fonts()
@@ -221,12 +237,9 @@ class LanguageQuizGUI:
             "start_question": 1,
             "end_question": 10,
             "shuffle": True,
-            "en_voice": "female",
-            "ja_voice": "female",
             # Pronunciation tab defaults
             "pron_file": "",
             "pron_sheet": "",
-            "pron_voice": "female",
             "pron_speed": 1.0,  # Mặc định 1.0x
             "pron_quiz_type": "meaning",
             "pron_test_mode": 1,
@@ -351,8 +364,6 @@ class LanguageQuizGUI:
             self.start_question_var.set(self.user_settings.get("start_question", 1))
             self.end_question_var.set(self.user_settings.get("end_question", 10))
             self.shuffle_var.set(self.user_settings.get("shuffle", True))
-            self.en_voice_var.set(self.user_settings.get("en_voice", "female"))
-            self.ja_voice_var.set(self.user_settings.get("ja_voice", "female"))
             self.faster_feedback_var.set(self.user_settings.get("faster_feedback", False))
             self.quiz_mode_var.set(self.user_settings.get("quiz_mode", "normal"))
             
@@ -568,7 +579,7 @@ class LanguageQuizGUI:
                        variable=self.test_mode_var, value=2, command=self._on_test_mode_change).pack(anchor=tk.W, pady=1)
         
         # Voice Settings
-        voice_frame = ttk.LabelFrame(right_col, text="🎙️ Giọng đọc", padding=5)
+        voice_frame = ttk.LabelFrame(right_col, text="🎙️ Google TTS", padding=5)
         voice_frame.pack(fill=tk.X, pady=(0, 5))
         
         # Chatbot language
@@ -582,35 +593,18 @@ class LanguageQuizGUI:
         bot_combo.pack(side=tk.LEFT, padx=2)
         bot_combo.current(0)
         
-        # English voice
-        en_row = ttk.Frame(voice_frame)
-        en_row.pack(fill=tk.X, pady=2)
-        ttk.Label(en_row, text="English:", font=("Segoe UI", 8), width=8).pack(side=tk.LEFT)
-        self.en_voice_var = tk.StringVar(value="female")
-        ttk.Radiobutton(en_row, text="👩Nữ", variable=self.en_voice_var, value="female").pack(side=tk.LEFT)
-        ttk.Radiobutton(en_row, text="👨Nam", variable=self.en_voice_var, value="male").pack(side=tk.LEFT)
-        
-        # Japanese voice
-        ja_row = ttk.Frame(voice_frame)
-        ja_row.pack(fill=tk.X, pady=2)
-        ttk.Label(ja_row, text="日本語:", font=("Segoe UI", 8), width=8).pack(side=tk.LEFT)
-        self.ja_voice_var = tk.StringVar(value="female")
-        ttk.Radiobutton(ja_row, text="👩Nữ", variable=self.ja_voice_var, value="female").pack(side=tk.LEFT)
-        ttk.Radiobutton(ja_row, text="👨Nam", variable=self.ja_voice_var, value="male").pack(side=tk.LEFT)
-        
-        # Speed
+        # Both TTS providers support the normal and slow modes.
         speed_row = ttk.Frame(voice_frame)
         speed_row.pack(fill=tk.X, pady=2)
         ttk.Label(speed_row, text="🔊 Tốc độ:", font=("Segoe UI", 8), width=8).pack(side=tk.LEFT)
         self.voice_speed_var = tk.DoubleVar(value=1.0)
-        self.voice_speed_slider = ttk.Scale(speed_row, from_=0.5, to=2.0, variable=self.voice_speed_var,
+        self.voice_speed_slider = ttk.Scale(speed_row, from_=0.5, to=1.0, variable=self.voice_speed_var,
                                            orient=tk.HORIZONTAL, length=100, command=self._update_speed_label)
         self.voice_speed_slider.pack(side=tk.LEFT, padx=2)
-        self.voice_speed_label = ttk.Label(speed_row, text="1.0x", font=("Segoe UI", 8, "bold"), width=4)
+        self.voice_speed_label = ttk.Label(speed_row, text="Thường", font=("Segoe UI", 8, "bold"), width=7)
         self.voice_speed_label.pack(side=tk.LEFT)
-        ttk.Button(speed_row, text="0.5x", width=3, command=lambda: self._set_voice_speed(0.5)).pack(side=tk.LEFT, padx=1)
-        ttk.Button(speed_row, text="1x", width=2, command=lambda: self._set_voice_speed(1.0)).pack(side=tk.LEFT, padx=1)
-        ttk.Button(speed_row, text="1.5x", width=3, command=lambda: self._set_voice_speed(1.5)).pack(side=tk.LEFT, padx=1)
+        ttk.Button(speed_row, text="Chậm", width=4, command=lambda: self._set_voice_speed(0.5)).pack(side=tk.LEFT, padx=1)
+        ttk.Button(speed_row, text="Thường", width=6, command=lambda: self._set_voice_speed(1.0)).pack(side=tk.LEFT, padx=1)
         
         # Quiz Mode + Options
         options_frame = ttk.LabelFrame(right_col, text="📚 Tùy chọn Quiz", padding=5)
@@ -675,7 +669,7 @@ class LanguageQuizGUI:
         top_frame = ttk.Frame(self.voice_quiz_tab)
         top_frame.pack(fill=tk.X, padx=10, pady=10)
         
-        ttk.Label(top_frame, text="🎤 Trung tâm giáo dục quốc tế Việt Trung Nhật Anh | 💬 Zalo: 0986183806", 
+        ttk.Label(top_frame, text="🎤 Trung tâm giáo dục đa ngôn ngữ Bảo Ngọc | 💬 Zalo: 0986183806",
                  font=("Arial", 9), foreground="gray").pack(anchor=tk.W)
         
         # Progress bar
@@ -825,25 +819,18 @@ class LanguageQuizGUI:
         self.pron_sheet_combo.bind("<<ComboboxSelected>>", lambda e: self._pron_update_questions(force_update=False))
         
         # Pronunciation Settings
-        voice_frame = ttk.LabelFrame(left_col, text="🎙️ Cài đặt Giọng", padding=5)
+        voice_frame = ttk.LabelFrame(left_col, text="🎙️ Google TTS", padding=5)
         voice_frame.pack(fill=tk.X, pady=(0, 5))
-        
-        ttk.Label(voice_frame, text="Giọng:", font=("Segoe UI", 8)).pack(anchor=tk.W)
-        voice_row = ttk.Frame(voice_frame)
-        voice_row.pack(fill=tk.X, pady=2)
-        self.pron_voice_var = tk.StringVar(value=self.user_settings.get("pron_voice", "female"))
-        ttk.Radiobutton(voice_row, text="🎀 Nữ (Joanna)", variable=self.pron_voice_var, value="female").pack(anchor=tk.W)
-        ttk.Radiobutton(voice_row, text="🎩 Nam (Matthew)", variable=self.pron_voice_var, value="male").pack(anchor=tk.W)
         
         ttk.Label(voice_frame, text="Tốc độ:", font=("Segoe UI", 8)).pack(anchor=tk.W, pady=(3, 0))
         speed_row = ttk.Frame(voice_frame)
         speed_row.pack(fill=tk.X, pady=2)
-        self.pron_speed_var = tk.DoubleVar(value=self.user_settings.get("pron_speed", 1.0))
-        for speed_val, speed_label in [(0.5, "0.5x"), (1.0, "1.0x"), (1.5, "1.5x")]:
-            ttk.Button(speed_row, text=speed_label, width=3, command=lambda s=speed_val: self.pron_speed_var.set(s)).pack(side=tk.LEFT, padx=1)
+        saved_pron_speed = self.user_settings.get("pron_speed", 1.0)
+        self.pron_speed_var = tk.DoubleVar(value=0.5 if saved_pron_speed < 0.8 else 1.0)
+        for speed_val, speed_label in [(0.5, "Chậm"), (1.0, "Thường")]:
+            ttk.Button(speed_row, text=speed_label, width=7, command=lambda s=speed_val: self.pron_speed_var.set(s)).pack(side=tk.LEFT, padx=1)
         
-        # Add trace to save when voice/speed change
-        self.pron_voice_var.trace_add("write", lambda *args: self._pron_save_settings())
+        # Save the selected TTS speed setting.
         self.pron_speed_var.trace_add("write", lambda *args: self._pron_save_settings())
         
         # Quiz Settings
@@ -901,7 +888,7 @@ class LanguageQuizGUI:
         info_text = scrolledtext.ScrolledText(right_col, height=20, width=40, wrap=tk.WORD, font=("Segoe UI", 9))
         info_text.pack(fill=tk.BOTH, expand=True)
         info_text.insert(tk.END, """📌 QUY TRÌNH:
-1. Máy sẽ đọc từ/câu bằng Polly
+1. Máy sẽ đọc từ/câu bằng Google Cloud TTS (gTTS fallback)
 2. Bạn nghe xong hãy nhắc lại
 3. Hệ thống so sánh phát âm
 4. Hiển thị điểm độ tương đồng
@@ -939,16 +926,14 @@ class LanguageQuizGUI:
         try:
             last_file = self.user_settings.get("pron_file")
             last_sheet = self.user_settings.get("pron_sheet")
-            last_voice = self.user_settings.get("pron_voice", "female")
             last_speed = self.user_settings.get("pron_speed", 1.0)
             last_quiz_type = self.user_settings.get("pron_quiz_type", "meaning")
             last_test_mode = self.user_settings.get("pron_test_mode", 1)
             last_start = self.user_settings.get("pron_start", 1)
             last_end = self.user_settings.get("pron_end", 50)
             
-            # Restore voice and speed
-            self.pron_voice_var.set(last_voice)
-            self.pron_speed_var.set(last_speed)
+            # Restore speed and quiz settings
+            self.pron_speed_var.set(0.5 if last_speed < 0.8 else 1.0)
             self.pron_quiz_type_var.set(last_quiz_type)
             self.pron_test_mode_var.set(last_test_mode)
             self.pron_start_var.set(last_start)
@@ -1030,7 +1015,7 @@ class LanguageQuizGUI:
         
         if file_path:
             from shutil import copy2
-            app_folder = Path(__file__).parent
+            app_folder = APP_DIR
             file_name = Path(file_path).name
             dest_path = app_folder / file_name
             
@@ -1095,7 +1080,7 @@ class LanguageQuizGUI:
         item = self.files_listbox.get(selection[0])
         file_name = item.replace("⭐ ", "").strip()
         
-        app_folder = Path(__file__).parent
+        app_folder = APP_DIR
         data_folder = app_folder / "data"
         
         # Check if file exists in app folder or data folder
@@ -1120,7 +1105,7 @@ class LanguageQuizGUI:
         item = self.files_listbox.get(selection[0])
         file_name = item.replace("⭐ ", "").strip()
         
-        app_folder = Path(__file__).parent
+        app_folder = APP_DIR
         data_folder = app_folder / "data"
         
         # Check if file exists in app folder or data folder
@@ -1157,7 +1142,7 @@ class LanguageQuizGUI:
         """Refresh the files listbox - scan only app folder and data subfolder"""
         self.files_listbox.delete(0, tk.END)
         
-        app_folder = Path(__file__).parent
+        app_folder = APP_DIR
         data_folder = app_folder / "data"
         
         # Collect all .xlsx files from app folder and data subfolder
@@ -1935,7 +1920,7 @@ class LanguageQuizGUI:
         file_path = filedialog.askopenfilename(
             title="Chọn file Excel",
             filetypes=[("Excel files", "*.xlsx *.xls")],
-            initialdir=str(Path(__file__).parent / "data")
+            initialdir=str(APP_DIR / "data")
         )
         if file_path:
             self.flashcard_file = file_path
@@ -2180,49 +2165,18 @@ class LanguageQuizGUI:
         file_name = getattr(self, 'flashcard_file', '').lower()
         if 'chinese' in file_name or 'zh' in file_name or 'hán' in file_name or 'trung' in file_name:
             lang_code = "zh-cn"
-            polly_voice = "Zhiyu"
         elif 'japanese' in file_name or 'ja' in file_name or 'nhật' in file_name or 'nhat' in file_name:
             lang_code = "ja"
-            polly_voice = "Mizuki" if self.ja_voice_var.get() == "female" else "Takumi"
         else:
             lang_code = "en"
-            polly_voice = "Joanna" if self.en_voice_var.get() == "female" else "Matthew"
         
-        print(f"🔊 Flashcard TTS: file={file_name}, lang={lang_code}, voice={polly_voice}")
+        print(f"🔊 Flashcard TTS: file={file_name}, lang={lang_code}, provider=Google Cloud TTS / gTTS fallback")
         
         def speak_async():
             try:
-                # Thử dùng Polly trước (chất lượng tốt hơn)
-                try:
-                    self._speak_with_polly(word, polly_voice, lang_code)
-                    return
-                except Exception as polly_err:
-                    print(f"⚠️ Polly error, fallback to gTTS: {polly_err}")
-                
-                # Fallback to gTTS
-                from gtts import gTTS
-                import tempfile
-                import os
-                from pygame import mixer
-                
-                # Get speed
-                speed = getattr(self, 'voice_speed_var', None)
-                slow = speed.get() < 0.8 if speed else False
-                
-                tts = gTTS(text=word, lang=lang_code, slow=slow)
-                with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as f:
-                    temp_path = f.name
-                tts.save(temp_path)
-                
-                if not mixer.get_init():
-                    mixer.init()
-                mixer.music.load(temp_path)
-                mixer.music.play()
-                while mixer.music.get_busy():
-                    import time
-                    time.sleep(0.1)
-                mixer.music.unload()
-                os.unlink(temp_path)
+                slow = self.voice_speed_var.get() < 0.8
+                if not self._speak_google_tts(word, lang_code, slow=slow):
+                    raise RuntimeError("TTS did not produce audio")
             except Exception as e:
                 print(f"⚠️ TTS error: {e}")
                 # Fallback to winsound beep
@@ -2246,7 +2200,7 @@ class LanguageQuizGUI:
         right_frame.pack(side=tk.RIGHT, padx=(20, 0))
         
         try:
-            logo_path = Path(__file__).parent / "logo.bmp"
+            logo_path = APP_DIR / "logo.bmp"
             if logo_path.exists():
                 from PIL import Image, ImageTk
                 logo_img = Image.open(logo_path)
@@ -2395,11 +2349,9 @@ class LanguageQuizGUI:
    2. Không để dòng trống ở giữa dữ liệu
    3. Lưu file dạng .xlsx (Excel 2007+)
 
-❌ Chatbot phát âm không chuẩn:
-   1. Đổi sang giọng AWS Polly (cho Anh/Trung/Nhật)
-   2. Chọn giọng nam hoặc nữ tùy thích
-   3. Kiểm tra kết nối internet (cho gTTS)
-
+❌ TTS không phát được:
+   1. Kiểm tra kết nối Internet (TTS cần mạng)
+   2. Kiểm tra thiết bị phát âm thanh
 ══════════════════════════════════════════════════════════════
 
 � CẤU TRÚC FILE EXCEL MẪU:
@@ -2443,7 +2395,7 @@ class LanguageQuizGUI:
                 "Chinese": "TEMPLATE_CHINESE.xlsx",
                 "Japanese": "TEMPLATE_JAPANESE.xlsx"
             }
-            file_path = Path(__file__).parent / "data" / sample_files.get(lang, "")
+            file_path = APP_DIR / "data" / sample_files.get(lang, "")
             if file_path.exists():
                 import os
                 os.startfile(file_path)
@@ -2465,7 +2417,7 @@ class LanguageQuizGUI:
         
         def open_doc_file(filename):
             """Open documentation file"""
-            file_path = Path(__file__).parent / filename
+            file_path = APP_DIR / filename
             if file_path.exists():
                 import os
                 os.startfile(file_path)
@@ -2955,8 +2907,6 @@ class LanguageQuizGUI:
         self.user_settings["start_question"] = self.start_question_var.get()
         self.user_settings["end_question"] = self.end_question_var.get()
         self.user_settings["shuffle"] = self.shuffle_var.get()
-        self.user_settings["en_voice"] = self.en_voice_var.get()
-        self.user_settings["ja_voice"] = self.ja_voice_var.get()
         self.user_settings["faster_feedback"] = self.faster_feedback_var.get()
         self.user_settings["quiz_mode"] = self.quiz_mode_var.get()
         self._save_settings()
@@ -3343,7 +3293,7 @@ class LanguageQuizGUI:
                 foreign_part = example_en  # Target foreign language
                 meaning_part = example_vi  # Source Vietnamese
             
-            # Mode 1: Đọc Tiếng Việt (gTTS) - User trả lời bằng Foreign language
+            # Mode 1: Đọc Tiếng Việt (Google Cloud TTS/gTTS fallback) - User trả lời bằng Foreign language
             if self.test_mode == 1:
                 # Chỉ đọc hướng dẫn ở câu đầu tiên
                 if not self.instruction_shown:
@@ -3380,7 +3330,7 @@ class LanguageQuizGUI:
                     print(f"🔊 DEBUG: Phát âm hướng dẫn Mode 1 bắt đầu...")  # DEBUG
                     self._start_gif_animation()
                     try:
-                        result = self.voice_manager.voice_manager.speak_google_tts(instruction, language=bot_lang)
+                        result = self._speak_google_tts(instruction, language=bot_lang)
                         print(f"🔊 DEBUG: Instruction TTS returned {result}")  # DEBUG
                     except Exception as e:
                         print(f"⚠️ ERROR: Instruction TTS lỗi: {e}")
@@ -3394,8 +3344,8 @@ class LanguageQuizGUI:
                 print(f"🔊 DEBUG: Phát âm bắt đầu (Mode 1)...")  # DEBUG
                 self._start_gif_animation()  # 🎨 Bắt đầu animate
                 try:
-                    result = self.voice_manager.voice_manager.speak_google_tts(meaning_part, language='vi')
-                    print(f"🔊 DEBUG: speak_google_tts returned {result}")  # DEBUG
+                    result = self._speak_google_tts(meaning_part, language='vi')
+                    print(f"🔊 DEBUG: TTS call returned {result}")  # DEBUG
                     if not result:
                         print(f"⚠️ WARNING: TTS phát âm thất bại!")
                 except Exception as e:
@@ -3403,7 +3353,7 @@ class LanguageQuizGUI:
                 self._stop_gif_animation()  # 🎨 Dừng animate
                 time.sleep(0.3)
             
-            # Mode 2: Đọc Foreign language (Polly) + Câu hỏi VN (gTTS) - User trả lời bằng Tiếng Việt
+            # Mode 2: Đọc Foreign language (Google Cloud TTS/gTTS fallback) + Câu hỏi VN (Google Cloud TTS/gTTS fallback) - User trả lời bằng Tiếng Việt
             elif self.test_mode == 2:
                 # Chỉ đọc hướng dẫn ở câu đầu tiên
                 if not self.instruction_shown:
@@ -3439,7 +3389,7 @@ class LanguageQuizGUI:
                     print(f"🔊 DEBUG: Phát âm hướng dẫn Mode 2 bắt đầu...")  # DEBUG
                     self._start_gif_animation()
                     try:
-                        result = self.voice_manager.voice_manager.speak_google_tts(instruction, language=bot_lang)
+                        result = self._speak_google_tts(instruction, language=bot_lang)
                         print(f"🔊 DEBUG: Instruction TTS returned {result}")  # DEBUG
                     except Exception as e:
                         print(f"⚠️ ERROR: Instruction TTS lỗi: {e}")
@@ -3456,37 +3406,15 @@ class LanguageQuizGUI:
                 }
                 tts_lang = lang_map.get(quiz_lang, "en")
                 
-                # Đọc từ/câu tiếng nước ngoài
-                # Dùng Polly cho Anh/Trung/Nhật, gTTS cho Việt
-                use_polly = quiz_lang in ["English", "Chinese", "Japanese"]
-                
-                if use_polly:
-                    # Lấy voice choice từ UI
-                    voice_choice = None
-                    if quiz_lang == "English":
-                        voice_choice = "Matthew" if self.en_voice_var.get() == "male" else "Joanna"
-                    elif quiz_lang == "Japanese":
-                        voice_choice = "Takumi" if self.ja_voice_var.get() == "male" else "Mizuki"
-                    
-                    print(f"📢 [Mode 2] Đọc {quiz_lang} (Polly - {voice_choice}): {foreign_part[:60]}...")
-                    print(f"🔊 DEBUG: Phát âm Polly bắt đầu...")  # DEBUG
-                    try:
-                        result = self.voice_manager.voice_manager.speak_with_polly(foreign_part, language=tts_lang, voice=voice_choice)
-                        print(f"🔊 DEBUG: speak_with_polly returned {result}")  # DEBUG
-                        if not result:
-                            print(f"⚠️ WARNING: Polly phát âm thất bại, thử gTTS...")
-                    except Exception as e:
-                        print(f"⚠️ ERROR: Polly lỗi: {e}")
-                else:
-                    print(f"📢 [Mode 2] Đọc {quiz_lang} (gTTS): {foreign_part[:60]}...")
-                    print(f"🔊 DEBUG: Phát âm gTTS bắt đầu...")  # DEBUG
-                    try:
-                        result = self.voice_manager.voice_manager.speak_google_tts(foreign_part, language=tts_lang)
-                        print(f"🔊 DEBUG: speak_google_tts returned {result}")  # DEBUG
-                        if not result:
-                            print(f"⚠️ WARNING: gTTS phát âm thất bại!")
-                    except Exception as e:
-                        print(f"⚠️ ERROR: gTTS lỗi: {e}")
+                # Use Google Cloud TTS first; fall back to gTTS if the Cloud request fails.
+                print(f"📢 [Mode 2] Đọc {quiz_lang} (Cloud TTS/gTTS fallback): {foreign_part[:60]}...")
+                try:
+                    result = self._speak_google_tts(foreign_part, language=tts_lang)
+                    print(f"🔊 TTS call returned {result}")
+                    if not result:
+                        print("⚠️ WARNING: TTS phát âm thất bại!")
+                except Exception as e:
+                    print(f"⚠️ ERROR: TTS lỗi: {e}")
                 time.sleep(0.5)
             
             # ✨ Phát âm thanh "tút" - báo hiệu bắt đầu ngay
@@ -3797,7 +3725,7 @@ class LanguageQuizGUI:
                             "ja": "正解！"
                         }
                         feedback_tts = feedback_texts.get(bot_lang, "Đúng!")
-                        self.voice_manager.voice_manager.speak_google_tts(feedback_tts, language=bot_lang)
+                        self._speak_google_tts(feedback_tts, language=bot_lang)
                         # Đóng popup sau khi TTS xong
                         time.sleep(0.3)
                         if popup_ref[0] and self.app_running:
@@ -3866,7 +3794,6 @@ class LanguageQuizGUI:
                 self.root.after(0, create_popup)
                 
                 # Phát TTS trong thread riêng, tự đóng popup khi xong
-                use_polly = (answer_lang != "vi")
                 def play_tts_async():
                     try:
                         # Check pause state before TTS
@@ -3880,7 +3807,7 @@ class LanguageQuizGUI:
                             time.sleep(0.5)
                         else:
                             # Chế độ bình thường: phát TTS
-                            self.voice_manager.voice_manager.speak_google_tts(feedback_text, language=bot_lang)
+                            self._speak_google_tts(feedback_text, language=bot_lang)
                             
                             # Check pause before speaking answer
                             while hasattr(self, 'voice_quiz_paused') and self.voice_quiz_paused:
@@ -3888,18 +3815,7 @@ class LanguageQuizGUI:
                                     return
                                 time.sleep(0.5)
                             
-                            # Dùng Polly cho Anh/Trung/Nhật, gTTS cho Việt
-                            if answer_lang in ["en", "zh", "ja"]:
-                                # Lấy voice choice từ UI
-                                voice_choice = None
-                                if answer_lang == "en":
-                                    voice_choice = "Matthew" if self.en_voice_var.get() == "male" else "Joanna"
-                                elif answer_lang == "ja":
-                                    voice_choice = "Takumi" if self.ja_voice_var.get() == "male" else "Mizuki"
-                                
-                                self.voice_manager.voice_manager.speak_with_polly(correct_answer, language=answer_lang, voice=voice_choice)
-                            else:
-                                self.voice_manager.voice_manager.speak_google_tts(correct_answer, language=answer_lang)
+                            self._speak_google_tts(correct_answer, language=answer_lang)
                             time.sleep(0.5)
                         
                         # Đóng popup
@@ -4029,7 +3945,7 @@ class LanguageQuizGUI:
         img_label = tk.Label(main_frame, bg=bg_color)
         img_label.pack(pady=10)
         
-        gif_path = Path(__file__).parent / "anh1.gif"
+        gif_path = APP_DIR / "anh1.gif"
         if gif_path.exists():
             try:
                 from PIL import Image, ImageTk
@@ -4291,7 +4207,7 @@ class LanguageQuizGUI:
         
         try:
             from PIL import Image, ImageTk
-            gif_path = Path(__file__).parent / "anh1.gif"
+            gif_path = APP_DIR / "anh1.gif"
             
             if not gif_path.exists():
                 return
@@ -4610,7 +4526,7 @@ class LanguageQuizGUI:
             # Phát TTS feedback trong thread riêng
             def play_and_close():
                 try:
-                    self.voice_manager.voice_manager.speak_google_tts(feedback_text, language=bot_lang)
+                    self._speak_google_tts(feedback_text, language=bot_lang)
                 except Exception as e:
                     print(f"⚠️ Lỗi TTS feedback: {e}")
                 finally:
@@ -4830,7 +4746,7 @@ class LanguageQuizGUI:
         """💾 Tự động lưu kết quả vào file + database"""
         try:
             # Tạo folder nếu chưa có
-            results_dir = Path(__file__).parent / "results"
+            results_dir = APP_DIR / "results"
             results_dir.mkdir(parents=True, exist_ok=True)
             
             # Tạo tên file: [user_name]_[timestamp].json
@@ -4923,7 +4839,7 @@ class LanguageQuizGUI:
             from dotenv import load_dotenv
             
             # Load Discord webhook URL from .env
-            load_dotenv()
+            load_dotenv(APP_DIR / ".env")
             webhook_url = os.getenv('DISCORD_WEBHOOK_URL')
             
             if not webhook_url:
@@ -5075,7 +4991,7 @@ class LanguageQuizGUI:
     def load_previous_results(self):
         """📂 Load kết quả cũ từ folder results/"""
         try:
-            results_dir = Path(__file__).parent / "results"
+            results_dir = APP_DIR / "results"
             
             # Kiểm tra folder tồn tại
             if not results_dir.exists():
@@ -5229,182 +5145,67 @@ class LanguageQuizGUI:
             return "Unknown"
     
     def _speak_current_question(self):
-        """🔊 Phát âm từ trong câu hỏi hiện tại"""
-        if not hasattr(self, 'current_voice_question') or not self.current_voice_question:
+        """Speak the current quiz word with Google Cloud TTS or gTTS fallback."""
+        if not hasattr(self, "current_voice_question") or not self.current_voice_question:
             return
-        
+
         question = self.current_voice_question
-        word_to_speak = question.get("word", "")
-        
-        if not word_to_speak:
+        text = question.get("word", "")
+        if not text:
             return
-        
-        # Xác định ngôn ngữ để chọn voice đúng
+
         language = question.get("language", "English")
-        
+        lang_code = "en" if language == "English" else "ja" if language == "Japanese" else "zh-cn"
+
         def speak_async():
             try:
-                if language == "English":
-                    # Use AWS Polly for English
-                    voice = "Joanna" if self.en_voice_var.get() == "female" else "Matthew"
-                    self._speak_with_polly(word_to_speak, voice, "en-US")
-                elif language == "Japanese":
-                    # Use AWS Polly for Japanese
-                    voice = "Mizuki" if self.ja_voice_var.get() == "female" else "Takumi"
-                    self._speak_with_polly(word_to_speak, voice, "ja-JP")
-                else:
-                    # Fallback to gTTS
-                    from gtts import gTTS
-                    import tempfile
-                    import os
-                    from pygame import mixer
-                    
-                    lang_code = "en" if language == "English" else "ja" if language == "Japanese" else "zh-cn"
-                    tts = gTTS(text=word_to_speak, lang=lang_code, slow=False)
-                    
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as f:
-                        temp_path = f.name
-                    
-                    tts.save(temp_path)
-                    
-                    if not mixer.get_init():
-                        mixer.init()
-                    mixer.music.load(temp_path)
-                    mixer.music.play()
-                    
-                    while mixer.music.get_busy():
-                        import time
-                        time.sleep(0.1)
-                    
-                    mixer.music.unload()
-                    os.unlink(temp_path)
-            except Exception as e:
-                print(f"⚠️ TTS error: {e}")
-        
-        import threading
-        threading.Thread(target=speak_async, daemon=True).start()
-    
+                self._speak_google_tts(text, lang_code)
+            except Exception as error:
+                print(f"TTS error: {error}")
+
+        Thread(target=speak_async, daemon=True).start()
+
     def _speak_practice_question(self):
-        """🔊 Phát âm câu hỏi Practice Quiz (dịch câu)"""
-        if not hasattr(self, 'current_practice_question') or not self.current_practice_question:
+        """Speak the current practice sentence with Google Cloud TTS or gTTS fallback."""
+        if not hasattr(self, "current_practice_question") or not self.current_practice_question:
             return
-        
+
         question = self.current_practice_question
-        # Lấy câu cần đọc (câu tiếng Anh hoặc tiếng Nhật)
-        text_to_speak = question.get("question_sentence", "")
-        
-        if not text_to_speak:
+        text = question.get("question_sentence", "")
+        if not text:
             return
-        
-        # Xác định ngôn ngữ từ câu
+
         language = question.get("language", "English")
-        
+        lang_code = "en" if language == "English" else "ja" if language == "Japanese" else "zh-cn"
+
         def speak_async():
             try:
-                if language == "English":
-                    voice = "Joanna" if self.en_voice_var.get() == "female" else "Matthew"
-                    self._speak_with_polly(text_to_speak, voice, "en-US")
-                elif language == "Japanese":
-                    voice = "Mizuki" if self.ja_voice_var.get() == "female" else "Takumi"
-                    self._speak_with_polly(text_to_speak, voice, "ja-JP")
-                else:
-                    from gtts import gTTS
-                    import tempfile
-                    import os
-                    from pygame import mixer
-                    
-                    lang_code = "en" if language == "English" else "ja" if language == "Japanese" else "zh-cn"
-                    tts = gTTS(text=text_to_speak, lang=lang_code, slow=False)
-                    
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as f:
-                        temp_path = f.name
-                    
-                    tts.save(temp_path)
-                    
-                    if not mixer.get_init():
-                        mixer.init()
-                    mixer.music.load(temp_path)
-                    mixer.music.play()
-                    
-                    while mixer.music.get_busy():
-                        import time
-                        time.sleep(0.1)
-                    
-                    mixer.music.unload()
-                    os.unlink(temp_path)
-            except Exception as e:
-                print(f"⚠️ Practice TTS error: {e}")
-        
-        import threading
-        threading.Thread(target=speak_async, daemon=True).start()
-    
-    def _speak_with_polly(self, text, voice_id, language_code):
-        """Speak text using AWS Polly with speed control"""
-        try:
-            import boto3
-            from pygame import mixer
-            import tempfile
-            import os
-            
-            # Get voice speed
-            speed = getattr(self, 'voice_speed_var', None)
-            speed_rate = speed.get() if speed else 1.0
-            
-            # Use boto3 for AWS Polly
-            polly = boto3.client(
-                'polly',
-                region_name='us-east-1',
-                aws_access_key_id=os.getenv('AWS_ACCESS_KEY_ID'),
-                aws_secret_access_key=os.getenv('AWS_SECRET_ACCESS_KEY')
-            )
-            
-            # Determine engine based on voice - Mizuki and Takumi only support 'standard'
-            # Neural voices: Matthew, Joanna, Amy, etc.
-            # Standard only voices: Mizuki, Takumi
-            standard_only_voices = ['Mizuki', 'Takumi', 'Zhiyu']
-            engine = 'standard' if voice_id in standard_only_voices else 'neural'
-            
-            # Apply SSML for speed control
-            ssml_text = f'<speak><prosody rate="{int(speed_rate * 100)}%">{text}</prosody></speak>'
-            
-            response = polly.synthesize_speech(
-                Text=ssml_text,
-                TextType='ssml',
-                OutputFormat='mp3',
-                VoiceId=voice_id,
-                Engine=engine
-            )
-            
-            # Save to temp file
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as f:
-                f.write(response['AudioStream'].read())
-                temp_path = f.name
-            
-            # Play with pygame - ensure mixer is initialized
-            if not mixer.get_init():
-                mixer.init()
-            mixer.music.load(temp_path)
-            mixer.music.play()
-            
-            while mixer.music.get_busy():
-                import time
-                time.sleep(0.1)
-            
-            # Don't quit mixer, just unload
-            mixer.music.unload()
-            os.unlink(temp_path)
-        except Exception as e:
-            print(f"⚠️ Polly error: {e}")
-    
+                self._speak_google_tts(text, lang_code)
+            except Exception as error:
+                print(f"Practice TTS error: {error}")
+
+        Thread(target=speak_async, daemon=True).start()
+
+    def _speak_google_tts(self, text, language="en", slow=None):
+        """Use Google Cloud TTS first and gTTS as a fallback for app speech."""
+        if slow is None:
+            speed = getattr(self, "voice_speed_var", None)
+            slow = speed is not None and speed.get() < 0.8
+        return self.voice_manager.voice_manager.speak_google_tts(
+            text,
+            language=language,
+            slow=slow,
+        )
+
     def _update_speed_label(self, value):
         """Cập nhật label hiển thị tốc độ"""
         speed = float(value)
-        self.voice_speed_label.config(text=f"{speed:.1f}x")
+        self.voice_speed_label.config(text="Chậm" if speed < 0.8 else "Thường")
     
     def _set_voice_speed(self, speed):
         """Đặt tốc độ voice nhanh"""
         self.voice_speed_var.set(speed)
-        self.voice_speed_label.config(text=f"{speed:.1f}x")
+        self.voice_speed_label.config(text="Chậm" if speed < 0.8 else "Thường")
     
     def _play_sound(self, sound_type):
         """🔊 Phát âm thanh cho Practice Quiz
@@ -5484,7 +5285,7 @@ class LanguageQuizGUI:
         
         # Set icon if available
         try:
-            icon_path = Path(__file__).parent / "logo.ico"
+            icon_path = APP_DIR / "logo.ico"
             if icon_path.exists():
                 dialog.iconbitmap(str(icon_path))
         except:
@@ -6040,7 +5841,7 @@ class LanguageQuizGUI:
             try:
                 if hasattr(self, 'voice_manager') and self.voice_manager:
                     clean_text = feedback_text.replace("🌟", "").replace("👍", "").replace("👌", "").replace("📚", "").strip()
-                    self.voice_manager.voice_manager.speak_google_tts(clean_text, language="vi")
+                    self._speak_google_tts(clean_text, language="vi")
             except Exception as e:
                 print(f"⚠️ Practice TTS feedback error: {e}")
         
@@ -6094,7 +5895,7 @@ class LanguageQuizGUI:
             import os
             from dotenv import load_dotenv
             
-            load_dotenv()
+            load_dotenv(APP_DIR / ".env")
             webhook_url = os.getenv('DISCORD_WEBHOOK_URL')
             
             if not webhook_url:
@@ -6311,20 +6112,20 @@ class LanguageQuizGUI:
             messagebox.showerror("Lỗi", f"❌ Lỗi khi xuất stats:\n{str(e)}")
     
     def open_settings_dialog(self):
-        """Mở dialog cài đặt API keys"""
+        """Open the Discord webhook settings dialog."""
         from pathlib import Path
         import os
         
         # Tạo dialog window
         dialog = tk.Toplevel(self.root)
-        dialog.title("⚙️ Cài đặt API Keys")
-        dialog.geometry("650x550")
+        dialog.title("⚙️ Cài đặt Discord Webhook")
+        dialog.geometry("500x350")
         dialog.transient(self.root)
         dialog.grab_set()
         
         # Set icon if exists
         try:
-            icon_path = Path(__file__).parent / "logo.ico"
+            icon_path = APP_DIR / "logo.ico"
             if icon_path.exists():
                 dialog.iconbitmap(icon_path)
         except:
@@ -6332,9 +6133,9 @@ class LanguageQuizGUI:
         
         # Center dialog
         dialog.update_idletasks()
-        x = (dialog.winfo_screenwidth() // 2) - (650 // 2)
-        y = (dialog.winfo_screenheight() // 2) - (550 // 2)
-        dialog.geometry(f"650x550+{x}+{y}")
+        x = (dialog.winfo_screenwidth() // 2) - (500 // 2)
+        y = (dialog.winfo_screenheight() // 2) - (350 // 2)
+        dialog.geometry(f"500x350+{x}+{y}")
         
         # Main frame
         main_frame = ttk.Frame(dialog, padding=20)
@@ -6346,7 +6147,7 @@ class LanguageQuizGUI:
         
         # Try to load logo
         try:
-            logo_path = Path(__file__).parent / "logo.bmp"
+            logo_path = APP_DIR / "logo.bmp"
             if logo_path.exists():
                 from PIL import Image, ImageTk
                 logo_img = Image.open(logo_path)
@@ -6360,12 +6161,12 @@ class LanguageQuizGUI:
             print(f"⚠️ Không load được logo: {e}")
         
         # Title
-        title_label = ttk.Label(header_frame, text="🔐 Cấu hình API Keys", 
+        title_label = ttk.Label(header_frame, text="🔐 Cấu hình Discord Webhook",
                                font=("Segoe UI", 14, "bold"))
         title_label.pack(side=tk.LEFT)
         
         # Load current values from .env
-        env_path = Path(__file__).parent / ".env"
+        env_path = APP_DIR / ".env"
         current_values = {}
         
         if env_path.exists():
@@ -6375,25 +6176,6 @@ class LanguageQuizGUI:
                     if line and not line.startswith('#') and '=' in line:
                         key, value = line.split('=', 1)
                         current_values[key.strip()] = value.strip()
-        
-        # AWS Section
-        aws_frame = ttk.LabelFrame(main_frame, text="☁️ AWS Polly (Text-to-Speech)", padding=15)
-        aws_frame.pack(fill=tk.X, pady=(0, 15))
-        
-        ttk.Label(aws_frame, text="AWS Access Key ID:", font=("Segoe UI", 9)).pack(anchor=tk.W)
-        aws_key_entry = ttk.Entry(aws_frame, width=60, font=("Courier", 9))
-        aws_key_entry.insert(0, current_values.get("AWS_ACCESS_KEY_ID", ""))
-        aws_key_entry.pack(fill=tk.X, pady=(2, 10))
-        
-        ttk.Label(aws_frame, text="AWS Secret Access Key:", font=("Segoe UI", 9)).pack(anchor=tk.W)
-        aws_secret_entry = ttk.Entry(aws_frame, width=60, font=("Courier", 9), show="*")
-        aws_secret_entry.insert(0, current_values.get("AWS_SECRET_ACCESS_KEY", ""))
-        aws_secret_entry.pack(fill=tk.X, pady=(2, 10))
-        
-        ttk.Label(aws_frame, text="AWS Region:", font=("Segoe UI", 9)).pack(anchor=tk.W)
-        aws_region_entry = ttk.Entry(aws_frame, width=60)
-        aws_region_entry.insert(0, current_values.get("AWS_REGION", "ap-southeast-2"))
-        aws_region_entry.pack(fill=tk.X, pady=2)
         
         # Discord Section
         discord_frame = ttk.LabelFrame(main_frame, text="💬 Discord Webhook", padding=15)
@@ -6420,9 +6202,6 @@ class LanguageQuizGUI:
             try:
                 # Prepare new values
                 new_values = {
-                    "AWS_ACCESS_KEY_ID": aws_key_entry.get().strip(),
-                    "AWS_SECRET_ACCESS_KEY": aws_secret_entry.get().strip(),
-                    "AWS_REGION": aws_region_entry.get().strip(),
                     "DISCORD_WEBHOOK_URL": discord_entry.get().strip()
                 }
                 
@@ -6462,7 +6241,7 @@ class LanguageQuizGUI:
                 load_dotenv(env_path, override=True)
                 
                 messagebox.showinfo("Thành công", 
-                                  "✅ Đã lưu cấu hình API keys!\n\n"
+                                  "✅ Đã lưu cấu hình Discord webhook!\n\n"
                                   "Các thay đổi đã được áp dụng.",
                                   parent=dialog)
                 dialog.destroy()
@@ -6697,7 +6476,7 @@ class LanguageQuizGUI:
             
             # Set icon
             try:
-                icon_path = Path(__file__).parent / "logo.ico"
+                icon_path = APP_DIR / "logo.ico"
                 if icon_path.exists():
                     dialog.iconbitmap(str(icon_path))
             except:
@@ -6765,8 +6544,6 @@ class LanguageQuizGUI:
     def _pron_save_settings(self):
         """Save pronunciation settings to user_settings"""
         try:
-            if hasattr(self, 'pron_voice_var'):
-                self.user_settings["pron_voice"] = self.pron_voice_var.get()
             if hasattr(self, 'pron_speed_var'):
                 self.user_settings["pron_speed"] = self.pron_speed_var.get()
             if hasattr(self, 'pron_quiz_type_var'):
@@ -6856,7 +6633,6 @@ class LanguageQuizGUI:
             return
         
         # Save current settings
-        self.user_settings["pron_voice"] = self.pron_voice_var.get()
         self.user_settings["pron_speed"] = self.pron_speed_var.get()
         self.user_settings["pron_quiz_type"] = self.pron_quiz_type_var.get()
         self.user_settings["pron_test_mode"] = self.pron_test_mode_var.get()
@@ -7146,38 +6922,24 @@ class LanguageQuizGUI:
         self.pron_practice_window.after(500, self._pron_play_question_sound)
     
     def _pron_play_question_sound(self):
-        """Phát âm thanh câu hỏi"""
+        """Replay the current pronunciation prompt with Google Cloud TTS or gTTS fallback."""
         if self.pron_current_idx >= len(self.pron_questions):
             return
-        
+
         current = self.pron_questions[self.pron_current_idx]
-        word = current['word']
-        
-        # Determine text to speak
         if self.pron_quiz_type_var.get() == "meaning":
-            speak_text = word  # Phát âm từ
+            text = current["word"]
         else:
-            speak_text = current['example_en']  # Phát âm câu ví dụ
-        
-        # Map language code
-        lang_map = {
-            "English": "en",
-            "Japanese": "ja",
-            "Chinese": "zh"
-        }
-        language = lang_map.get(self.pron_language, "en")
-        
-        # Only use voice parameter for English (Joanna/Matthew)
-        # For Japanese/Chinese, let speak_with_polly use default voices (Mizuki/Zhiyu)
-        voice = None
-        if self.pron_language == "English":
-            voice = "Joanna" if self.pron_voice_var.get() == "female" else "Matthew"
-        
-        threading.Thread(
-            target=lambda: self.voice_manager.voice_manager.speak_with_polly(speak_text, language=language, voice=voice),
-            daemon=True
+            text = current["example_en"]
+
+        language_codes = {"English": "en", "Japanese": "ja", "Chinese": "zh-cn"}
+        language = language_codes.get(self.pron_language, "en")
+        slow = self.pron_speed_var.get() < 0.8
+        Thread(
+            target=lambda: self._speak_google_tts(text, language, slow=slow),
+            daemon=True,
         ).start()
-    
+
     def _calculate_recording_time(self, text: str):
         """
         Tính toán thời gian ghi âm động dựa trên độ dài text

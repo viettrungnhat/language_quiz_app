@@ -4,6 +4,7 @@ Mở rộng db_manager.py với tính năng Smart Review, Flashcard, Dashboard
 """
 
 import sqlite3
+import sys
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
@@ -15,7 +16,8 @@ class SmartReviewDB:
     def __init__(self, db_path: Optional[Path] = None):
         """Initialize database connection"""
         if db_path is None:
-            db_path = Path(__file__).parent / "smart_review.db"
+            app_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+            db_path = app_dir / "smart_review.db"
         
         self.db_path = Path(db_path)
         self.conn = None

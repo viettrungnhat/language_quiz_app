@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Voice Quiz Module v2.0 - Improved with Google TTS + AWS Polly + Whisper
-Sử dụng Google Text-to-Speech (Online) + AWS Polly (cho Anh/Trung/Nhật) + Whisper (OpenAI)
+Voice Quiz module using Google Cloud TTS with gTTS fallback + Whisper (OpenAI).
 """
 
 import os
 import io
+import json
+import base64
 import tempfile
-from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from typing import Tuple, Optional
 from difflib import SequenceMatcher
 import threading
-from dotenv import load_dotenv
-
-# Load environment variables từ .env file
-env_path = Path(__file__).parent / ".env"
-load_dotenv(env_path)
-
 try:
     from gtts import gTTS
 except ImportError:
@@ -43,42 +39,12 @@ try:
 except ImportError:
     winsound = None
 
-try:
-    import boto3
-except ImportError:
-    boto3 = None
-
-
 class VoiceManager:
-    """Quản lý text-to-speech và speech-to-text (v2.0) - gTTS + AWS Polly"""
+    """Quản lý Google TTS và speech-to-text."""
     
     def __init__(self):
         # Google TTS
         self.gtts_available = gTTS is not None
-        
-        # AWS Polly
-        self.polly_available = boto3 is not None
-        self.polly_client = None
-        if self.polly_available:
-            try:
-                aws_key = os.getenv("AWS_ACCESS_KEY_ID")
-                aws_secret = os.getenv("AWS_SECRET_ACCESS_KEY")
-                aws_region = os.getenv("AWS_REGION", "ap-southeast-2")
-                
-                if aws_key and aws_secret:
-                    self.polly_client = boto3.client(
-                        'polly',
-                        region_name=aws_region,
-                        aws_access_key_id=aws_key,
-                        aws_secret_access_key=aws_secret
-                    )
-                    print("[OK] AWS Polly initialized successfully")
-                else:
-                    print("[INFO] AWS credentials not found in .env - Polly disabled")
-                    self.polly_available = False
-            except Exception as e:
-                print(f"[WARN] AWS Polly init error: {e}")
-                self.polly_available = False
         
         # Speech Recognition
         self.recognizer = sr.Recognizer() if sr else None
@@ -116,104 +82,105 @@ class VoiceManager:
             print(f"⚠️ Error listing microphones: {e}")
             return [(None, "(Mặc định)")]
     
-    def speak_google_tts(self, text: str, language: str = "en") -> bool:
-        """
-        Phát âm thanh từ văn bản dùng Google TTS (Online)
-        language: "en" (English), "vi" (Vietnamese), "zh-cn" (Chinese), "ja" (Japanese)
-        Returns: True nếu thành công
-        """
-        if not self.gtts_available:
-            print("❌ gTTS not installed. Run: pip install gtts")
-            return False
-        
+    def speak_google_tts(self, text: str, language: str = "en", slow: bool = False) -> bool:
+        """Use Google Cloud TTS when configured, then fall back to free gTTS."""
+        api_key = os.environ.get("GOOGLE_TTS_API_KEY")
+        if api_key:
+            try:
+                audio_bytes, cloud_language = self._synthesize_google_cloud_tts(
+                    text, language, slow, api_key
+                )
+                if not self._play_audio_bytes(audio_bytes, cloud_language):
+                    raise RuntimeError("Google TTS audio could not be played")
+                return True
+            except Exception as e:
+                # Never include request headers or credentials in diagnostic output.
+                print(f"Google Cloud TTS failed ({type(e).__name__}); falling back to gTTS.")
+
+        return self._speak_with_gtts(text, language, slow)
+
+    def _synthesize_google_cloud_tts(self, text: str, language: str, slow: bool, api_key: str):
+        """Return synthesized MP3 bytes and the normalized language code."""
+        normalized_language = language.lower().replace("_", "-")
+        language_map = {
+            "en": "en-US", "en-us": "en-US", "en-gb": "en-GB",
+            "vi": "vi-VN", "vi-vn": "vi-VN",
+            "chinese": "cmn-CN", "zh": "cmn-CN", "zh-cn": "cmn-CN",
+            "zh-tw": "cmn-TW",
+            "japanese": "ja-JP", "ja": "ja-JP", "ja-jp": "ja-JP",
+        }
+        cloud_language = language_map.get(normalized_language, "en-US")
+        payload = {
+            "input": {"text": text},
+            "voice": {"languageCode": cloud_language},
+            "audioConfig": {
+                "audioEncoding": "MP3",
+                "speakingRate": 0.8 if slow else 1.0,
+            },
+        }
+        request = Request(
+            "https://texttospeech.googleapis.com/v1/text:synthesize",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "X-Goog-Api-Key": api_key,
+            },
+            method="POST",
+        )
         try:
-            # Language mapping
+            with urlopen(request, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as e:
+            # Keep the HTTP status useful without exposing the API key.
+            raise RuntimeError(f"Google TTS HTTP {e.code}") from None
+
+        encoded_audio = result.get("audioContent")
+        if not encoded_audio:
+            raise RuntimeError("Google TTS returned no audio")
+        audio_bytes = base64.b64decode(encoded_audio, validate=True)
+        if not audio_bytes:
+            raise RuntimeError("Google TTS returned empty audio")
+        return audio_bytes, cloud_language
+
+    def _play_audio_bytes(self, audio_bytes: bytes, language: str) -> bool:
+        """Play synthesized audio bytes using the app's existing playback paths."""
+        audio_fp = io.BytesIO(audio_bytes)
+        if self.pygame_available:
+            return self._play_audio_pygame(audio_fp, language=language)
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
+            temp_file.write(audio_bytes)
+            temp_path = temp_file.name
+        return self._play_audio_file(temp_path)
+
+    def _speak_with_gtts(self, text: str, language: str, slow: bool) -> bool:
+        if not self.gtts_available:
+            print("gTTS not installed. Run: pip install gtts")
+            return False
+
+        try:
             lang_map = {
                 "en": "en",
+                "en-us": "en",
+                "en-gb": "en",
                 "vi": "vi",
                 "chinese": "zh-cn",
                 "zh": "zh-cn",
+                "zh-cn": "zh-cn",
+                "zh-tw": "zh-tw",
                 "japanese": "ja",
-                "ja": "ja"
+                "ja": "ja",
+                "ja-jp": "ja",
             }
-            
-            gtts_lang = lang_map.get(language.lower(), "en")
-            
-            # Tạo TTS
-            tts = gTTS(text=text, lang=gtts_lang, slow=False)
-            
-            # Lưu vào bytes
+            normalized_language = language.lower().replace("_", "-")
+            gtts_lang = lang_map.get(normalized_language, "en")
+            tts = gTTS(text=text, lang=gtts_lang, slow=slow)
             audio_fp = io.BytesIO()
             tts.write_to_fp(audio_fp)
-            audio_fp.seek(0)
-            
-            # Phát âm bằng pygame hoặc lưu file
-            if self.pygame_available:
-                self._play_audio_pygame(audio_fp)
-            else:
-                # Fallback: lưu file tạm
-                temp_file = "/tmp/tts_temp.mp3"
-                tts.save(temp_file)
-                self._play_audio_file(temp_file)
-            
-            return True
+            return self._play_audio_bytes(audio_fp.getvalue(), gtts_lang)
         except Exception as e:
-            print(f"❌ Google TTS error: {e}")
+            print(f"gTTS error: {e}")
             return False
-    
-    def speak_with_polly(self, text: str, language: str = "en", voice: str = None) -> bool:
-        """
-        Phát âm thanh từ văn bản dùng AWS Polly
-        language: "en", "zh", "ja"
-        voice: Tên giọng (nếu None sẽ dùng default)
-        Returns: True nếu thành công
-        """
-        if not self.polly_available or not self.polly_client:
-            print("❌ AWS Polly not available. Fallback to gTTS...")
-            return self.speak_google_tts(text, language)
-        
-        try:
-            # Voice mapping
-            voice_map = {
-                "en": "Joanna",       # Female English
-                "zh": "Zhiyu",        # Male Mandarin
-                "ja": "Mizuki"        # Female Japanese
-            }
-            
-            polly_lang = language.lower()
-            polly_voice = voice or voice_map.get(polly_lang, "Joanna")
-            
-            # 🔊 Wrap text với SSML để tăng volume
-            ssml_text = f'<speak><prosody volume="loud">{text}</prosody></speak>'
-            
-            # Gọi AWS Polly
-            response = self.polly_client.synthesize_speech(
-                Text=ssml_text,
-                OutputFormat='mp3',
-                VoiceId=polly_voice,
-                Engine='standard',  # ⚡ Standard engine nhanh hơn neural
-                TextType='ssml'  # ✅ Báo là SSML
 
-            )
-            
-            # Phát audio
-            audio_stream = response['AudioStream'].read()
-            audio_fp = io.BytesIO(audio_stream)
-            
-            if self.pygame_available:
-                self._play_audio_pygame(audio_fp, language=language)
-            else:
-                # Lưu file tạm
-                temp_file = Path(tempfile.gettempdir()) / "polly_temp.mp3"
-                with open(temp_file, 'wb') as f:
-                    f.write(audio_stream)
-                self._play_audio_file(str(temp_file))
-            
-            return True
-        except Exception as e:
-            print(f"❌ AWS Polly error: {e}. Fallback to gTTS...")
-            return self.speak_google_tts(text, language)
-    
     def _play_audio_pygame(self, audio_fp, language="en"):
         """Phát audio bằng pygame với volume khác nhau per language"""
         try:
@@ -239,16 +206,21 @@ class VoiceManager:
             # Chờ phát xong
             while pygame.mixer.music.get_busy():
                 pass
+            return True
         except Exception as e:
             print(f"Pygame playback error: {e}")
+            return False
     
     def _play_audio_file(self, filepath):
         """Phát audio từ file"""
         try:
             if os.path.exists(filepath):
                 os.system(f'start {filepath}')  # Windows
+                return True
+            return False
         except Exception as e:
             print(f"Audio file error: {e}")
+            return False
     
     def listen_to_microphone(self, timeout: int = 10, language: str = "en-US", quiz_type: str = "meaning", phrase_time_limit: float = None, countdown_callback=None) -> Optional[str]:
         """

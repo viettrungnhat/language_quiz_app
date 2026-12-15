@@ -92,7 +92,7 @@ app/
   ├── db_manager.py (Database & history)
   ├── data/ (Quiz data files)
   ├── results/ (Quiz results auto-saved here)
-  ├── .env (AWS Polly config - optional)
+  ├── .env (Google TTS API key / Discord webhook - optional)
   ├── requirements.txt (Package list - reference only)
   └── ... (other modules & files)
 
@@ -121,35 +121,21 @@ FEATURES
 
 ✓ Multi-language quiz (English, Chinese, Japanese)
 ✓ Voice-based and typing-based answers
-✓ AWS Polly natural voice (optional)
-✓ Google Text-to-Speech fallback
+✓ Google Cloud TTS with gTTS fallback in English, Chinese, Japanese, and Vietnamese
+✓ Online Google Text-to-Speech
 ✓ Speech recognition (Google STM)
 ✓ Automatic result saving
 ✓ Interactive UI with Tkinter
 ✓ Progress tracking & statistics
 
 ================================================================================
-AWS POLLY SETUP (Optional - for better voices)
+TEXT-TO-SPEECH (TTS)
 ================================================================================
 
-If you want professional voice for English/Chinese/Japanese:
-
-1. Create AWS account: https://aws.amazon.com/
-2. Get credentials: AWS Access Key ID & Secret Key
-3. Open: app/.env file (with notepad)
-4. Edit these lines:
-   AWS_ACCESS_KEY_ID=your_key_here
-   AWS_SECRET_ACCESS_KEY=your_secret_here
-   AWS_REGION=ap-southeast-2
-5. Save and close
-6. Restart the app (run.bat)
-
-Without this setup:
-  → App uses Google TTS (free, works fine)
-  → No AWS costs
-  → Slightly lower voice quality
+Speech uses Google Cloud Text-to-Speech when GOOGLE_TTS_API_KEY is set and falls back to gTTS if the Cloud request fails. Both services require an internet connection.
 
 ================================================================================
+
 FEATURES YOU CAN USE
 ================================================================================
 
@@ -238,12 +224,9 @@ Speech Recognition not working:
     → Speak clearly and loud
     → Try same language as quiz
 
-AWS Polly error:
+gTTS error:
   Solution:
-    → Check AWS credentials in .env file
-    → Verify credentials are correct
-    → Check AWS account has Polly access
-    → App will use gTTS if Polly fails (no error)
+    -> Check the internet connection and try again.
 
 Database error:
   Solution:
@@ -301,7 +284,7 @@ DATA STORAGE
 All data saved locally in: app/ folder
   - results/ - Your quiz results (JSON files)
   - *.db - Database (can delete, auto-recreates)
-  - .env - Your AWS config
+  - .env - Your optional webhook config
   - user_settings.json - Your preferences
 
 No data uploaded to cloud (unless YOU choose to)
@@ -399,7 +382,7 @@ Version: 2.2.2
     print("  ✓ Just run - no setup needed")
     print("  ✓ All on your personal machines")
     print("  ✓ Copy to USB or other computers")
-    print("  ✓ Optional AWS Polly voice")
+    print("  ✓ Google Cloud TTS with gTTS fallback (internet required)")
     print()
 
 if __name__ == "__main__":

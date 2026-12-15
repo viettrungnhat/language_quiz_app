@@ -1,5 +1,7 @@
 # ⚙️ In-App API Settings Implementation
 
+> Status: Historical guide for removed AWS Polly settings. The current GUI uses Google Cloud Text-to-Speech when `GOOGLE_TTS_API_KEY` is set in `.env`, then falls back to gTTS if the Cloud request fails.
+
 ## 📋 Tổng quan
 
 Thay vì sử dụng GitHub Gist (phức tạp), đã implement Settings Dialog **trực tiếp trong app** để người dùng có thể xem và chỉnh sửa API keys dễ dàng.

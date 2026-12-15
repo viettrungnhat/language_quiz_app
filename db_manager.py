@@ -4,6 +4,7 @@ Manages SQLite database for tracking word study history, wrong answers, and revi
 """
 
 import sqlite3
+import sys
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
@@ -14,7 +15,8 @@ class StudyHistoryDB:
     def __init__(self, db_path: Optional[Path] = None):
         """Initialize database connection"""
         if db_path is None:
-            db_path = Path(__file__).parent / "study_history.db"
+            app_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+            db_path = app_dir / "study_history.db"
         
         self.db_path = Path(db_path)
         self.conn = None

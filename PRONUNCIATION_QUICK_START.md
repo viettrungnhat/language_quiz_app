@@ -77,7 +77,7 @@ Tiến độ: 1/10  [=========>          ] 45%
 
 | Nút | Chức Năng | Khi Nào Dùng |
 |-----|----------|------------|
-| 🔊 Nghe lại | Phát lại từ/câu từ Polly | Khi muốn nghe lại |
+| 🔊 Nghe lại | Phát lại từ/câu từ gTTS | Khi muốn nghe lại |
 | 🎙️ Luyện phát âm | Ghi âm phát âm bạn, so sánh, hiển thị kết quả | Chính yếu |
 | ✅ Tiếp theo | Sang câu tiếp theo | Sau khi xem kết quả |
 | ❌ Dừng | Kết thúc luyện tập | Khi muốn dừng |
@@ -85,7 +85,7 @@ Tiến độ: 1/10  [=========>          ] 45%
 ### Khi Ấn "🎙️ Luyện phát âm"
 
 1. **Ghi âm:** App ghi phát âm bạn (5 giây)
-2. **So sánh:** So sánh với âm thanh Polly
+2. **So sánh:** So sánh với âm thanh gTTS
 3. **Kết quả:**
    ```
    ✅ ĐÚNG!
@@ -180,7 +180,7 @@ python gui_main_v2_new.py
 ✓ **Phát âm rõ ràng** - Không lúc lóc, lúc mềm  
 ✓ **Vận tốc tự nhiên** - Không quá chậm hay quá nhanh  
 ✓ **Xả hơi đủ** - Âm thanh phải đủ lớn để ghi  
-✓ **Nghe kỹ Polly** - Polly đọc chuẩn, bạn bắt chước  
+✓ **Nghe kỹ gTTS** - gTTS đọc chuẩn, bạn bắt chước
 
 ### Sử Dụng Hiệu Quả
 ✓ **Chọn phạm vi nhỏ** - 10-20 từ mỗi lần  

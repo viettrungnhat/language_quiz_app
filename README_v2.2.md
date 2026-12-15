@@ -5,7 +5,7 @@
 ## 🎯 Tính Năng Mới (v2.2)
 
 ### ✨ Cải Tiến Giọng Nói
-- **gTTS (Google Text-to-Speech)**: Phát âm chuẩn, tự nhiên
+- **Google Cloud Text-to-Speech**: Cloud API first; gTTS fallback on errors
 - **Google Speech Recognition**: Nhận dạng giọng nói chính xác
 - **Đếm ngược 3 giây**: Chuẩn bị trước khi nói
 - **Tự động flow**: Phát 2 lần → Đếm ngược → Lắng nghe → Đánh giá → Feedback
@@ -47,6 +47,8 @@ pip install -r requirements_v2.2.txt
 - `pyaudio>=0.2.11` - Microphone
 - `pygame>=2.0.0` - Audio playback
 - `openpyxl>=3.0.0` - Excel file
+
+The app uses Google Cloud Text-to-Speech when `GOOGLE_TTS_API_KEY` is set in `.env`; on API errors it falls back to gTTS. Enable Cloud TTS API and billing in Google Cloud. Both providers need internet.
 
 ### Microphone Setup (Windows)
 
@@ -148,7 +150,7 @@ user_answer = self.voice_manager.voice_manager.listen_to_microphone(timeout=15)
 ## 🐛 Xử Lý Sự Cố
 
 ### ❌ "Không nhận dạng được"
-1. Kiểm tra kết nối internet (cần cho gTTS và STT)
+1. Kiểm tra kết nối internet (cần cho TTS services và STT)
 2. Kiểm tra microphone: Settings → Sound → Input
 3. Tăng `energy_threshold` trong voice_quiz_v3.py
 4. Nói rõ ràng, to tiếng
@@ -216,7 +218,7 @@ F: < 60    (Chưa đạt)
 
 | Tính năng | v2.0 | v2.2 |
 |---------|------|------|
-| TTS | pyttsx3 (offline) | gTTS (online) ✨ |
+| TTS | Google Cloud TTS (online), gTTS fallback |
 | STT | Speech Recognition | Speech Recognition |
 | Phát âm | Kém tự nhiên | Chuẩn ngôn ngữ ✨ |
 | Nhận dạng | Bình thường | Cải tiến ✨ |
@@ -232,7 +234,7 @@ Nếu gặp sự cố, kiểm tra:
 1. Python 3.8+ cài đặt?
 2. Tất cả dependencies trong `requirements_v2.2.txt` cài đặt?
 3. Microphone kết nối và được chọn làm mặc định?
-4. Internet kết nối (để gTTS hoạt động)?
+4. Internet kết nối (để TTS/STT hoạt động)?
 
 ---
 

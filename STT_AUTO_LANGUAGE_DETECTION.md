@@ -1,4 +1,6 @@
 🎤 SPEECH-TO-TEXT (STT) - AUTOMATIC LANGUAGE DETECTION
+
+> Current TTS uses Google Cloud Text-to-Speech when `GOOGLE_TTS_API_KEY` is set in `.env`, and falls back to gTTS if the Cloud request fails. AWS Polly examples below are obsolete.
 ═══════════════════════════════════════════════════════════════════════════════
 
 📅 Ngày cập nhật: 22 Jan 2026

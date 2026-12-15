@@ -1,5 +1,7 @@
 # 🎤 Pronunciation Tab Implementation - Luyện Phát Âm
 
+> Current TTS uses Google Cloud Text-to-Speech when `GOOGLE_TTS_API_KEY` is set in `.env`, and falls back to gTTS if the Cloud request fails. AWS Polly examples below are obsolete.
+
 ## ✅ HOÀN THÀNH
 
 Tab "Luyện phát âm" (Pronunciation Practice) đã được hoàn toàn thiết kế và triển khai với đầy đủ các tính năng yêu cầu.

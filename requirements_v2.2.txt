@@ -1,5 +1,5 @@
 # Language Quiz v2.2 - Multi-Language Requirements
-# Voice: AWS Polly (English/Chinese/Japanese) + gTTS (Vietnamese)
+# Voice: gTTS for English, Chinese, Japanese, and Vietnamese
 # Font: DejaVuSans + SamsungGothicKorean
 
 # GUI
@@ -8,11 +8,7 @@ tkinter>=3.8
 # Excel
 openpyxl>=3.0.0
 
-# AWS Polly (Speech Synthesis - English/Chinese/Japanese)
-boto3>=1.26.0
-botocore>=1.29.0
-
-# gTTS (Speech Synthesis - Vietnamese)
+# Google Text-to-Speech (online speech synthesis)
 gtts>=2.3.0
 
 # STT (Speech Recognition - Google)

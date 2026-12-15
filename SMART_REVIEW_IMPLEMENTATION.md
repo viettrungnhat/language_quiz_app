@@ -332,7 +332,7 @@ CREATE TABLE study_sessions (
 
 ### 4. Voice Speed Control
 - Slider 0.5x - 2x
-- AWS Polly engine="neural" với speed parameter
+- gTTS provides online TTS and supports normal and slow modes.
 - Lưu setting cho từng user
 
 ### 5. Smart Hints với Synonyms

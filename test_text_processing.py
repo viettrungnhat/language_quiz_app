@@ -85,7 +85,7 @@ def test_speak_with_auto_clean():
         print(f"Cleaned:  {cleaned}")
         print(f"Language: {lang}")
         
-        # Uncomment để test thật (cần AWS Polly credentials và audio output)
+        # Uncomment để test thật (cần gTTS credentials và audio output)
         # voice_manager.speak(text, language=lang, auto_clean=True)
 
 
@@ -192,7 +192,7 @@ def main():
         print("\nNote: TTS tests chỉ hiển thị output, không phát âm thật.")
         print("Uncomment các dòng 'voice_manager.speak()' để test âm thanh thật.")
         print("\nRequirements:")
-        print("  - AWS Polly credentials (đã config)")
+        print("  - gTTS credentials (đã config)")
         print("  - Audio output device")
         print("  - pygame installed")
         
