@@ -8,7 +8,9 @@ import os
 import io
 import json
 import base64
+import hashlib
 import tempfile
+from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from typing import Tuple, Optional
@@ -41,8 +43,16 @@ except ImportError:
 
 class VoiceManager:
     """Quản lý Google TTS và speech-to-text."""
+
+    TTS_CACHE_MAX_BYTES = 256 * 1024 * 1024
+    TTS_CACHE_PRUNE_EVERY_WRITES = 32
     
     def __init__(self):
+        self._tts_cache_dir = self._get_tts_cache_dir()
+        self._tts_cache_lock = threading.RLock()
+        self._tts_cache_inflight = {}
+        self._tts_cache_writes_since_prune = self.TTS_CACHE_PRUNE_EVERY_WRITES - 1
+
         # Google TTS
         self.gtts_available = gTTS is not None
         
@@ -66,6 +76,204 @@ class VoiceManager:
             except Exception as e:
                 print(f"[WARN] Pygame init error: {e}")
                 self.pygame_available = False
+
+    @staticmethod
+    def _get_tts_cache_dir() -> Path:
+        """Return a writable, per-user cache location outside the app folder."""
+        if os.name == "nt":
+            cache_root = Path(
+                os.environ.get("LOCALAPPDATA")
+                or (Path.home() / "AppData" / "Local")
+            )
+        else:
+            cache_root = Path(
+                os.environ.get("XDG_CACHE_HOME")
+                or (Path.home() / ".cache")
+            )
+        return cache_root / "LanguageQuizApp" / "tts"
+
+    @staticmethod
+    def _build_tts_cache_key(provider: str, **parameters) -> str:
+        cache_entry = {
+            "schema": 1,
+            "provider": provider,
+            **parameters,
+        }
+        serialized = json.dumps(
+            cache_entry,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(serialized).hexdigest()
+
+    def _read_cached_audio(self, cache_path: Path) -> Optional[bytes]:
+        try:
+            audio_bytes = cache_path.read_bytes()
+        except OSError:
+            return None
+
+        if not audio_bytes:
+            try:
+                cache_path.unlink()
+            except OSError:
+                pass
+            return None
+
+        # mtime is used as a portable approximation of last use for LRU cleanup.
+        try:
+            os.utime(cache_path, None)
+        except OSError:
+            pass
+        return audio_bytes
+
+    def _prune_tts_cache(self) -> None:
+        """Keep the audio cache under its size limit by removing least-recently-used files."""
+        try:
+            cache_files = list(self._tts_cache_dir.glob("*.mp3"))
+            sized_files = []
+            total_size = 0
+            for cache_file in cache_files:
+                try:
+                    stat = cache_file.stat()
+                except OSError:
+                    continue
+                sized_files.append((stat.st_mtime, stat.st_size, cache_file))
+                total_size += stat.st_size
+
+            if total_size <= self.TTS_CACHE_MAX_BYTES:
+                return
+
+            target_size = self.TTS_CACHE_MAX_BYTES * 3 // 4
+            for _, file_size, cache_file in sorted(sized_files):
+                try:
+                    cache_file.unlink()
+                    total_size -= file_size
+                except OSError:
+                    continue
+                if total_size <= target_size:
+                    break
+        except OSError:
+            # Caching is optional; synthesis should still work if the cache is unavailable.
+            pass
+
+    def _write_cached_audio(self, cache_path: Path, audio_bytes: bytes) -> None:
+        temporary_path = None
+        try:
+            with self._tts_cache_lock:
+                self._tts_cache_dir.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    suffix=".tmp",
+                    dir=self._tts_cache_dir,
+                    delete=False,
+                ) as temporary_file:
+                    temporary_path = Path(temporary_file.name)
+                    temporary_file.write(audio_bytes)
+
+                os.replace(temporary_path, cache_path)
+                temporary_path = None
+                self._tts_cache_writes_since_prune += 1
+                if self._tts_cache_writes_since_prune >= self.TTS_CACHE_PRUNE_EVERY_WRITES:
+                    self._prune_tts_cache()
+                    self._tts_cache_writes_since_prune = 0
+        except OSError:
+            # A read-only disk or full cache must not prevent TTS playback.
+            pass
+        finally:
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink()
+                except OSError:
+                    pass
+
+    def _get_or_synthesize_cached(self, cache_key: str, synthesize) -> bytes:
+        cache_path = self._tts_cache_dir / f"{cache_key}.mp3"
+        cached_audio = self._read_cached_audio(cache_path)
+        if cached_audio:
+            return cached_audio
+
+        with self._tts_cache_lock:
+            # Recheck while holding the lock to avoid starting duplicate requests
+            # if another thread finished caching between the first check and here.
+            cached_audio = self._read_cached_audio(cache_path)
+            if cached_audio:
+                return cached_audio
+
+            in_flight = self._tts_cache_inflight.get(cache_key)
+            if in_flight is None:
+                in_flight = {
+                    "event": threading.Event(),
+                    "audio": None,
+                    "error": None,
+                }
+                self._tts_cache_inflight[cache_key] = in_flight
+                is_owner = True
+            else:
+                is_owner = False
+
+        if not is_owner:
+            in_flight["event"].wait()
+            if in_flight["error"] is not None:
+                raise in_flight["error"]
+            if in_flight["audio"]:
+                return in_flight["audio"]
+            raise RuntimeError("TTS synthesis completed without audio")
+
+        try:
+            audio_bytes = synthesize()
+            if not audio_bytes:
+                raise RuntimeError("TTS returned no audio")
+            audio_bytes = bytes(audio_bytes)
+            self._write_cached_audio(cache_path, audio_bytes)
+            in_flight["audio"] = audio_bytes
+            return audio_bytes
+        except Exception as error:
+            in_flight["error"] = error
+            raise
+        finally:
+            with self._tts_cache_lock:
+                if self._tts_cache_inflight.get(cache_key) is in_flight:
+                    self._tts_cache_inflight.pop(cache_key, None)
+                in_flight["event"].set()
+
+    @staticmethod
+    def _cloud_language_code(language: str) -> str:
+        normalized_language = str(language).lower().replace("_", "-")
+        language_map = {
+            "en": "en-US", "en-us": "en-US", "en-gb": "en-GB",
+            "vi": "vi-VN", "vi-vn": "vi-VN",
+            "chinese": "cmn-CN", "zh": "cmn-CN", "zh-cn": "cmn-CN",
+            "zh-tw": "cmn-TW",
+            "japanese": "ja-JP", "ja": "ja-JP", "ja-jp": "ja-JP",
+        }
+        return language_map.get(normalized_language, "en-US")
+
+    def _synthesize_google_cloud_tts_cached(
+        self,
+        text: str,
+        language: str,
+        slow: bool,
+        api_key: str,
+        voice_name: Optional[str] = None,
+    ) -> Tuple[bytes, str]:
+        cloud_language = self._cloud_language_code(language)
+        speaking_rate = 0.8 if slow else 1.0
+        cache_key = self._build_tts_cache_key(
+            "google-cloud",
+            text=text,
+            language=cloud_language,
+            voice=voice_name or "",
+            speaking_rate=speaking_rate,
+            audio_encoding="MP3",
+        )
+        audio_bytes = self._get_or_synthesize_cached(
+            cache_key,
+            lambda: self._synthesize_google_cloud_tts(
+                text, language, slow, api_key, voice_name=voice_name
+            )[0],
+        )
+        return audio_bytes, cloud_language
     
     @staticmethod
     def list_microphones():
@@ -93,15 +301,20 @@ class VoiceManager:
         api_key = os.environ.get("GOOGLE_TTS_API_KEY")
         if api_key:
             try:
-                audio_bytes, cloud_language = self._synthesize_google_cloud_tts(
+                audio_bytes, cloud_language = self._synthesize_google_cloud_tts_cached(
                     text, language, slow, api_key, voice_name=voice_name
                 )
-                if not self._play_audio_bytes(audio_bytes, cloud_language):
-                    raise RuntimeError("Google TTS audio could not be played")
-                return True
             except Exception as e:
                 # Never include request headers or credentials in diagnostic output.
-                print(f"Google Cloud TTS failed ({type(e).__name__}); falling back to gTTS.")
+                print(f"Google Cloud TTS synthesis failed ({type(e).__name__}); falling back to gTTS.")
+            else:
+                # Playback failures are local audio/device problems, not synthesis
+                # failures. Do not make a second network request through gTTS.
+                try:
+                    return self._play_audio_bytes(audio_bytes, cloud_language)
+                except Exception as e:
+                    print(f"Google Cloud TTS playback failed ({type(e).__name__}).")
+                    return False
 
         return self._speak_with_gtts(text, language, slow)
 
@@ -116,7 +329,7 @@ class VoiceManager:
         if not api_key:
             raise RuntimeError("Chưa cấu hình GOOGLE_TTS_API_KEY trong file .env.")
 
-        audio_bytes, cloud_language = self._synthesize_google_cloud_tts(
+        audio_bytes, cloud_language = self._synthesize_google_cloud_tts_cached(
             text, language, False, api_key, voice_name=voice_name
         )
         if not self._play_audio_bytes(audio_bytes, cloud_language):
@@ -132,15 +345,7 @@ class VoiceManager:
         voice_name: Optional[str] = None,
     ):
         """Return synthesized MP3 bytes and the normalized language code."""
-        normalized_language = language.lower().replace("_", "-")
-        language_map = {
-            "en": "en-US", "en-us": "en-US", "en-gb": "en-GB",
-            "vi": "vi-VN", "vi-vn": "vi-VN",
-            "chinese": "cmn-CN", "zh": "cmn-CN", "zh-cn": "cmn-CN",
-            "zh-tw": "cmn-TW",
-            "japanese": "ja-JP", "ja": "ja-JP", "ja-jp": "ja-JP",
-        }
-        cloud_language = language_map.get(normalized_language, "en-US")
+        cloud_language = self._cloud_language_code(language)
         voice_config = {"languageCode": cloud_language}
         if voice_name:
             voice_config["name"] = voice_name
@@ -192,28 +397,46 @@ class VoiceManager:
             return False
 
         try:
-            lang_map = {
-                "en": "en",
-                "en-us": "en",
-                "en-gb": "en",
-                "vi": "vi",
-                "chinese": "zh-cn",
-                "zh": "zh-cn",
-                "zh-cn": "zh-cn",
-                "zh-tw": "zh-tw",
-                "japanese": "ja",
-                "ja": "ja",
-                "ja-jp": "ja",
-            }
-            normalized_language = language.lower().replace("_", "-")
-            gtts_lang = lang_map.get(normalized_language, "en")
-            tts = gTTS(text=text, lang=gtts_lang, slow=slow)
-            audio_fp = io.BytesIO()
-            tts.write_to_fp(audio_fp)
-            return self._play_audio_bytes(audio_fp.getvalue(), gtts_lang)
+            gtts_lang = self._gtts_language_code(language)
+            cache_key = self._build_tts_cache_key(
+                "gtts",
+                text=text,
+                language=gtts_lang,
+                slow=bool(slow),
+            )
+            audio_bytes = self._get_or_synthesize_cached(
+                cache_key,
+                lambda: self._synthesize_gtts(text, gtts_lang, slow),
+            )
+            return self._play_audio_bytes(audio_bytes, gtts_lang)
         except Exception as e:
             print(f"gTTS error: {e}")
             return False
+
+    @staticmethod
+    def _gtts_language_code(language: str) -> str:
+        lang_map = {
+            "en": "en",
+            "en-us": "en",
+            "en-gb": "en",
+            "vi": "vi",
+            "chinese": "zh-cn",
+            "zh": "zh-cn",
+            "zh-cn": "zh-cn",
+            "zh-tw": "zh-tw",
+            "japanese": "ja",
+            "ja": "ja",
+            "ja-jp": "ja",
+        }
+        normalized_language = str(language).lower().replace("_", "-")
+        return lang_map.get(normalized_language, "en")
+
+    @staticmethod
+    def _synthesize_gtts(text: str, language: str, slow: bool) -> bytes:
+        tts = gTTS(text=text, lang=language, slow=slow)
+        audio_fp = io.BytesIO()
+        tts.write_to_fp(audio_fp)
+        return audio_fp.getvalue()
 
     def _play_audio_pygame(self, audio_fp, language="en"):
         """Phát audio bằng pygame với volume khác nhau per language"""
