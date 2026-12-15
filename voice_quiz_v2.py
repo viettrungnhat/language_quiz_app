@@ -82,13 +82,19 @@ class VoiceManager:
             print(f"⚠️ Error listing microphones: {e}")
             return [(None, "(Mặc định)")]
     
-    def speak_google_tts(self, text: str, language: str = "en", slow: bool = False) -> bool:
+    def speak_google_tts(
+        self,
+        text: str,
+        language: str = "en",
+        slow: bool = False,
+        voice_name: Optional[str] = None,
+    ) -> bool:
         """Use Google Cloud TTS when configured, then fall back to free gTTS."""
         api_key = os.environ.get("GOOGLE_TTS_API_KEY")
         if api_key:
             try:
                 audio_bytes, cloud_language = self._synthesize_google_cloud_tts(
-                    text, language, slow, api_key
+                    text, language, slow, api_key, voice_name=voice_name
                 )
                 if not self._play_audio_bytes(audio_bytes, cloud_language):
                     raise RuntimeError("Google TTS audio could not be played")
@@ -99,7 +105,32 @@ class VoiceManager:
 
         return self._speak_with_gtts(text, language, slow)
 
-    def _synthesize_google_cloud_tts(self, text: str, language: str, slow: bool, api_key: str):
+    def preview_google_cloud_tts(
+        self,
+        text: str,
+        language: str = "en",
+        voice_name: Optional[str] = None,
+    ) -> bool:
+        """Play a Cloud TTS sample without falling back to gTTS."""
+        api_key = os.environ.get("GOOGLE_TTS_API_KEY")
+        if not api_key:
+            raise RuntimeError("Chưa cấu hình GOOGLE_TTS_API_KEY trong file .env.")
+
+        audio_bytes, cloud_language = self._synthesize_google_cloud_tts(
+            text, language, False, api_key, voice_name=voice_name
+        )
+        if not self._play_audio_bytes(audio_bytes, cloud_language):
+            raise RuntimeError("Không phát được âm thanh nghe thử.")
+        return True
+
+    def _synthesize_google_cloud_tts(
+        self,
+        text: str,
+        language: str,
+        slow: bool,
+        api_key: str,
+        voice_name: Optional[str] = None,
+    ):
         """Return synthesized MP3 bytes and the normalized language code."""
         normalized_language = language.lower().replace("_", "-")
         language_map = {
@@ -110,9 +141,12 @@ class VoiceManager:
             "japanese": "ja-JP", "ja": "ja-JP", "ja-jp": "ja-JP",
         }
         cloud_language = language_map.get(normalized_language, "en-US")
+        voice_config = {"languageCode": cloud_language}
+        if voice_name:
+            voice_config["name"] = voice_name
         payload = {
             "input": {"text": text},
-            "voice": {"languageCode": cloud_language},
+            "voice": voice_config,
             "audioConfig": {
                 "audioEncoding": "MP3",
                 "speakingRate": 0.8 if slow else 1.0,

@@ -37,6 +37,63 @@ import sys
 # the next launch.
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 
+# Google Cloud TTS Standard and WaveNet voices. Voice IDs are sent only to
+# Cloud TTS; gTTS fallback continues to use its default voice.
+TTS_VOICE_OPTIONS = {
+    "vi": [
+        ("Nữ — Standard A", "vi-VN-Standard-A"),
+        ("Nữ — Standard C", "vi-VN-Standard-C"),
+        ("Nam — Standard B", "vi-VN-Standard-B"),
+        ("Nam — Standard D", "vi-VN-Standard-D"),
+        ("Nữ — WaveNet A", "vi-VN-Wavenet-A"),
+        ("Nữ — WaveNet C", "vi-VN-Wavenet-C"),
+        ("Nam — WaveNet B", "vi-VN-Wavenet-B"),
+        ("Nam — WaveNet D", "vi-VN-Wavenet-D"),
+    ],
+    "zh": [
+        ("Nữ — Standard A", "cmn-CN-Standard-A"),
+        ("Nữ — Standard D", "cmn-CN-Standard-D"),
+        ("Nam — Standard B", "cmn-CN-Standard-B"),
+        ("Nam — Standard C", "cmn-CN-Standard-C"),
+        ("Nữ — WaveNet A", "cmn-CN-Wavenet-A"),
+        ("Nữ — WaveNet D", "cmn-CN-Wavenet-D"),
+        ("Nam — WaveNet B", "cmn-CN-Wavenet-B"),
+        ("Nam — WaveNet C", "cmn-CN-Wavenet-C"),
+    ],
+    "ja": [
+        ("Nữ — Standard A", "ja-JP-Standard-A"),
+        ("Nữ — Standard B", "ja-JP-Standard-B"),
+        ("Nam — Standard C", "ja-JP-Standard-C"),
+        ("Nam — Standard D", "ja-JP-Standard-D"),
+        ("Nữ — WaveNet A", "ja-JP-Wavenet-A"),
+        ("Nữ — WaveNet B", "ja-JP-Wavenet-B"),
+        ("Nam — WaveNet C", "ja-JP-Wavenet-C"),
+        ("Nam — WaveNet D", "ja-JP-Wavenet-D"),
+    ],
+    "en": [
+        ("Nữ — Standard C", "en-US-Standard-C"),
+        ("Nữ — Standard F", "en-US-Standard-F"),
+        ("Nam — Standard A", "en-US-Standard-A"),
+        ("Nam — Standard B", "en-US-Standard-B"),
+        ("Nữ — WaveNet C", "en-US-Wavenet-C"),
+        ("Nữ — WaveNet E", "en-US-Wavenet-E"),
+        ("Nam — WaveNet A", "en-US-Wavenet-A"),
+        ("Nam — WaveNet B", "en-US-Wavenet-B"),
+    ],
+}
+TTS_DEFAULT_VOICES = {
+    "vi": "vi-VN-Standard-A",
+    "zh": "cmn-CN-Standard-A",
+    "ja": "ja-JP-Standard-A",
+    "en": "en-US-Standard-C",
+}
+TTS_PREVIEW_TEXT = {
+    "vi": "Xin chào! Đây là giọng đọc tiếng Việt.",
+    "zh": "你好！这是中文语音示例。",
+    "ja": "こんにちは。これは日本語の音声サンプルです。",
+    "en": "Hello! This is a sample of the English voice.",
+}
+
 # Load local credentials before any speech is requested.
 try:
     from dotenv import load_dotenv
@@ -5195,7 +5252,29 @@ class LanguageQuizGUI:
             text,
             language=language,
             slow=slow,
+            voice_name=self._get_tts_voice_name(language),
         )
+
+    def _get_tts_voice_name(self, language):
+        """Return the saved Cloud TTS voice for the requested language."""
+        language_key = str(language).lower().replace("_", "-")
+        if language_key.startswith(("vi", "vietnamese")):
+            language_key = "vi"
+        elif language_key.startswith(("zh", "cmn", "chinese")):
+            language_key = "zh"
+        elif language_key.startswith(("ja", "japanese")):
+            language_key = "ja"
+        else:
+            language_key = "en"
+
+        saved_voices = self.user_settings.get("tts_voices", {})
+        if language_key not in saved_voices:
+            return TTS_DEFAULT_VOICES[language_key]
+        voice_name = saved_voices[language_key]
+        if not voice_name:
+            return None
+        valid_names = {voice_id for _, voice_id in TTS_VOICE_OPTIONS[language_key]}
+        return voice_name if voice_name in valid_names else TTS_DEFAULT_VOICES[language_key]
 
     def _update_speed_label(self, value):
         """Cập nhật label hiển thị tốc độ"""
@@ -6112,14 +6191,14 @@ class LanguageQuizGUI:
             messagebox.showerror("Lỗi", f"❌ Lỗi khi xuất stats:\n{str(e)}")
     
     def open_settings_dialog(self):
-        """Open the Discord webhook settings dialog."""
+        """Open application settings for the webhook and TTS voices."""
         from pathlib import Path
         import os
         
         # Tạo dialog window
         dialog = tk.Toplevel(self.root)
-        dialog.title("⚙️ Cài đặt Discord Webhook")
-        dialog.geometry("500x350")
+        dialog.title("⚙️ Cấu hình API và giọng đọc")
+        dialog.geometry("820x600")
         dialog.transient(self.root)
         dialog.grab_set()
         
@@ -6133,9 +6212,9 @@ class LanguageQuizGUI:
         
         # Center dialog
         dialog.update_idletasks()
-        x = (dialog.winfo_screenwidth() // 2) - (500 // 2)
-        y = (dialog.winfo_screenheight() // 2) - (350 // 2)
-        dialog.geometry(f"500x350+{x}+{y}")
+        x = (dialog.winfo_screenwidth() // 2) - (820 // 2)
+        y = (dialog.winfo_screenheight() // 2) - (600 // 2)
+        dialog.geometry(f"820x600+{x}+{y}")
         
         # Main frame
         main_frame = ttk.Frame(dialog, padding=20)
@@ -6161,7 +6240,7 @@ class LanguageQuizGUI:
             print(f"⚠️ Không load được logo: {e}")
         
         # Title
-        title_label = ttk.Label(header_frame, text="🔐 Cấu hình Discord Webhook",
+        title_label = ttk.Label(header_frame, text="🔐 Cấu hình ứng dụng",
                                font=("Segoe UI", 14, "bold"))
         title_label.pack(side=tk.LEFT)
         
@@ -6179,16 +6258,115 @@ class LanguageQuizGUI:
         
         # Discord Section
         discord_frame = ttk.LabelFrame(main_frame, text="💬 Discord Webhook", padding=15)
-        discord_frame.pack(fill=tk.X, pady=(0, 15))
+        discord_frame.pack(fill=tk.X, pady=(0, 10))
         
         ttk.Label(discord_frame, text="Discord Webhook URL:", font=("Segoe UI", 9)).pack(anchor=tk.W)
         discord_entry = ttk.Entry(discord_frame, width=60, font=("Courier", 9))
         discord_entry.insert(0, current_values.get("DISCORD_WEBHOOK_URL", ""))
         discord_entry.pack(fill=tk.X, pady=2)
+
+        # Google Cloud TTS voice selection, stored with the other local app settings.
+        voice_frame = ttk.LabelFrame(main_frame, text="🔊 Giọng đọc Google TTS", padding=12)
+        voice_frame.pack(fill=tk.X, pady=(0, 8))
+        ttk.Label(
+            voice_frame,
+            text="Mỗi ngôn ngữ có giọng Standard và WaveNet nam/nữ. Nghe thử gọi Google Cloud TTS và tính theo billing dự án.",
+            font=("Segoe UI", 9),
+        ).pack(anchor=tk.W, pady=(0, 7))
+
+        voice_rows = [
+            ("vi", "Tiếng Việt"),
+            ("zh", "Tiếng Trung"),
+            ("ja", "Tiếng Nhật"),
+            ("en", "Tiếng Anh"),
+        ]
+        voice_vars = {}
+        voice_name_options = {}
+        preview_buttons = []
+        saved_voices = self.user_settings.get("tts_voices", {})
+
+        for language_key, language_label in voice_rows:
+            row = ttk.Frame(voice_frame)
+            row.pack(fill=tk.X, pady=2)
+            ttk.Label(row, text=language_label, width=14).pack(side=tk.LEFT)
+
+            option_lookup = {"Google tự chọn": ""}
+            option_lookup.update({label: voice_id for label, voice_id in TTS_VOICE_OPTIONS[language_key]})
+            voice_name_options[language_key] = option_lookup
+            current_voice_id = saved_voices.get(language_key, TTS_DEFAULT_VOICES[language_key])
+            valid_voice_ids = {voice_id for _, voice_id in TTS_VOICE_OPTIONS[language_key]}
+            if current_voice_id and current_voice_id not in valid_voice_ids:
+                current_voice_id = TTS_DEFAULT_VOICES[language_key]
+            current_label = next(
+                (label for label, voice_id in option_lookup.items() if voice_id == current_voice_id),
+                "Google tự chọn",
+            )
+            voice_var = tk.StringVar(value=current_label)
+            voice_vars[language_key] = voice_var
+
+            voice_combo = ttk.Combobox(
+                row,
+                textvariable=voice_var,
+                values=list(option_lookup.keys()),
+                state="readonly",
+                width=34,
+            )
+            voice_combo.pack(side=tk.LEFT, padx=(0, 8))
+
+            def preview_voice(key=language_key, label=language_label):
+                selected_voice = voice_name_options[key][voice_vars[key].get()]
+                sample_text = TTS_PREVIEW_TEXT[key]
+                for preview_button in preview_buttons:
+                    preview_button.config(state=tk.DISABLED)
+                preview_status.config(text=f"Đang tạo mẫu giọng {label}…")
+
+                def play_sample():
+                    error_message = None
+                    try:
+                        self.voice_manager.voice_manager.preview_google_cloud_tts(
+                            sample_text,
+                            language=key,
+                            voice_name=selected_voice or None,
+                        )
+                    except Exception as error:
+                        error_message = str(error)
+
+                    def finish_preview():
+                        if not dialog.winfo_exists():
+                            return
+                        for preview_button in preview_buttons:
+                            preview_button.config(state=tk.NORMAL)
+                        if error_message:
+                            preview_status.config(text="Nghe thử thất bại.")
+                            messagebox.showerror(
+                                "Lỗi nghe thử giọng",
+                                error_message,
+                                parent=dialog,
+                            )
+                        else:
+                            preview_status.config(text=f"Đã phát mẫu giọng {label}.")
+
+                    self.root.after(0, finish_preview)
+
+                Thread(target=play_sample, daemon=True).start()
+
+            preview_button = ttk.Button(row, text="▶ Nghe thử", command=preview_voice, width=14)
+            preview_button.pack(side=tk.LEFT)
+            preview_buttons.append(preview_button)
+
+        preview_status = ttk.Label(voice_frame, text="", foreground="gray")
+        preview_status.pack(anchor=tk.W, pady=(5, 0))
+        ttk.Label(
+            voice_frame,
+            text="Nếu Cloud TTS lỗi khi đọc bài, app vẫn tự chuyển sang gTTS; giọng dự phòng không theo lựa chọn này.",
+            font=("Segoe UI", 8),
+            foreground="gray",
+            wraplength=750,
+        ).pack(anchor=tk.W, pady=(4, 0))
         
         # Info label
         info_label = ttk.Label(main_frame, 
-                              text="💡 Các thay đổi sẽ được lưu vào file .env và áp dụng ngay lập tức",
+                              text="💡 Webhook lưu trong .env; lựa chọn giọng lưu trong user_settings.json.",
                               font=("Segoe UI", 8),
                               foreground="gray")
         info_label.pack(pady=(10, 0))
@@ -6235,14 +6413,20 @@ class LanguageQuizGUI:
                 # Write back to file
                 with open(env_path, 'w', encoding='utf-8') as f:
                     f.writelines(new_env_lines)
+
+                self.user_settings["tts_voices"] = {
+                    key: voice_name_options[key][voice_vars[key].get()]
+                    for key, _label in voice_rows
+                }
+                self._save_settings()
                 
                 # Reload environment variables
                 from dotenv import load_dotenv
                 load_dotenv(env_path, override=True)
                 
                 messagebox.showinfo("Thành công", 
-                                  "✅ Đã lưu cấu hình Discord webhook!\n\n"
-                                  "Các thay đổi đã được áp dụng.",
+                                  "✅ Đã lưu cấu hình webhook và giọng đọc!\n\n"
+                                  "Lựa chọn giọng sẽ được dùng cho các lần đọc tiếp theo.",
                                   parent=dialog)
                 dialog.destroy()
                 
